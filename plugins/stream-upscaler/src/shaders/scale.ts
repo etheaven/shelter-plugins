@@ -15,10 +15,7 @@ fn catmullRom(x: f32) -> f32 {
   return ((-0.5 * t + 2.5) * t - 4.0) * t + 2.0;
 }`;
 
-/** Pri plnej sile sa strácajú tenké ťahy malých písmen. Hodnota je z merania čitateľnosti cez OCR. */
-const FIX_STRENGTH = 0.75;
-
-/** Dvojnásobné zväčšenie: bikubika plus oprava zo siete. */
+/** Dvojnásobné zväčšenie: bikubika plus oprava zo siete. Sila opravy je už vo váhach poslednej vrstvy. */
 export const COMBINE = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}${CATMULL_ROM}
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var fixes: texture_2d_array<f32>;
@@ -36,7 +33,7 @@ export const COMBINE = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}${CATMULL_
   let cell = pixel / 2;
   let i = (pixel.x & 1) + 2 * (pixel.y & 1);
   let fix = vec3f(textureLoad(fixes, cell, 0, 0)[i], textureLoad(fixes, cell, 1, 0)[i], textureLoad(fixes, cell, 2, 0)[i]);
-  return vec4f(saturate(color + fix * ${FIX_STRENGTH}), 1.0);
+  return vec4f(saturate(color + fix), 1.0);
 }`;
 
 /** Zmenšenie s vyhladením, keď je okno menšie než dvojnásobok zdroja. */

@@ -28,19 +28,20 @@ Zväčší sledovaný stream cez GPU na rozlíšenie displeja, doostrí ho, vyč
 
 **Ovládanie** je priamo na streame. Po spustení sa hore na 8 sekúnd ukáže karta, rozlíšenie a skutočné fps. Keď nad streamom pohneš myšou, pribudnú tlačidlá na vypnutie a porovnanie s pôvodným obrazom a posuvníky ostrosti a kontrastu. Skratky: `Ctrl + Alt + U` zapne a vypne, `Ctrl + Alt + P` porovná. Zvyšok je v nastaveniach pluginu, tie však stream na ten čas skryjú.
 
-**Merania** (LoL 720p30, 2,5 Mb/s, voči originálu v 1440p; čitateľnosť = podiel písmen, ktoré prečíta OCR v macOS zo 470 riadkov):
+**Merania** (LoL 720p30, 2,5 Mb/s, predvolené nastavenia; čitateľnosť = podiel písmen, ktoré prečíta OCR v macOS zo 470 riadkov):
 
-| | VMAF | Najmenší text | Bežný text |
+| | VMAF NEG | Najmenší text | Bežný text |
 |---|---|---|---|
 | Bez pluginu | 58 | 95,2 % | 98,7 % |
-| Pôvodný Anime4K | 80 | 92,8 % | 99,1 % |
-| Ľahká sieť | 79 | 93,8 % | 99,0 % |
-| **Podrobná sieť** | **80** | **95,3 %** | **99,2 %** |
+| Ľahká sieť | 79 | 91,3 % | 98,3 % |
+| **Podrobná sieť** | **78** | **92,5 %** | **99,1 %** |
+
+VMAF je meraný proti originálu v 1440p, s ostrosťou 50 a bez kontrastu. Siete sa učili podľa veľkej siete Real-ESRGAN na čisté hrany a hladké plochy, nie na najvyššiu vernosť. Preto je najdrobnejší text (asi 8 px v streame) o trochu horší než bez pluginu.
 
 | Čas GPU | Podrobná | Ľahká | Medzisnímka |
 |---|---|---|---|
-| RTX 4090 | 2,5 ms | 1,5 ms | 8,6 ms |
-| RTX 4060 Ti (4090 s taktom zníženým na 675 MHz) | 6,4 ms | 5 ms | 19,5 ms |
+| RTX 4090 | 1,5 ms | 1,5 ms | 8,6 ms |
+| RTX 4060 Ti (4090 s taktom zníženým na 675 MHz) | 5,8 ms | 5 ms | 19,5 ms |
 | M4 Pro | 19 ms, nepoužije sa | 5 ms | 11 ms |
 
 **Ako je postavený:** `watcher` nájde živé video, `manager` drží GPU a siete, `overlay` plátno, `panel` a `controls` ovládanie na streame, `pipeline` zväčšuje, `interpolation/` dopočítava medzisnímky. Siete sú natrénované na záberoch z hier stlačených tak ako v Discorde.

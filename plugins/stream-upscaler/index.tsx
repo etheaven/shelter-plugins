@@ -75,7 +75,7 @@ const mirrorOptions = () =>
 
 const mountPanel: MountPanel = (host) => {
   const [expanded, setExpanded] = createSignal(false);
-  const [status, setStatus] = createSignal("");
+  const [status, setStatus] = createSignal("Pripravujem upscaling…");
   const dispose = render(() => <StreamControls settings={store} expanded={expanded()} status={status()} />, host);
   return { expand: setExpanded, status: setStatus, dispose };
 };
@@ -88,9 +88,10 @@ function handleReport(report: FrameReport) {
 }
 
 function handleError(error: unknown) {
-  log(["[stream-upscaler]", error], "error");
   const message = error instanceof GpuUnavailableError ? `GPU nie je dostupná. ${GPU_HELP}` : String(error);
+  // Tá istá chyba sa môže opakovať pri každej snímke, stačí ju ohlásiť raz.
   if (message === problem()) return;
+  log(["[stream-upscaler]", error], "error");
   setProblem(message);
   showToast({ title: NAME, content: message, color: ToastColors.CRITICAL, duration: 10000 });
 }
