@@ -1,6 +1,6 @@
 import { sameSize, type Size } from "./geometry.ts";
-import { WORK_FORMAT, type Gpu, type NetworkStep, type UpscalerNetwork } from "./gpu.ts";
-import { OUTPUT_GROUPS } from "./shaders/cnn.ts";
+import { WORK_FORMAT, type Gpu } from "./gpu.ts";
+import { connectNetwork, type Bind, type CreateTexture, type NetworkRun, type UpscalerNetwork } from "./network.ts";
 
 export type Mode = "ai" | "fsr";
 /** Ktorú sieť použiť: podľa výkonu karty, vždy podrobnú, alebo vždy ľahkú. */
@@ -17,11 +17,10 @@ export interface FrameOptions {
   vivid: number;
 }
 
-interface Pass {
-  pipeline: GPURenderPipeline | GPUComputePipeline;
+interface DrawPass {
+  pipeline: GPURenderPipeline;
   bindings: GPUBindGroup;
-  /** Cieľ vykresľovania. Pri výpočtovom prechode chýba. */
-  target?: GPUTextureView;
+  target: GPUTextureView;
 }
 
 interface Chain {
@@ -30,13 +29,13 @@ interface Chain {
   source: Size;
   output: Size;
   frame: GPUTexture;
-  passes: Pass[];
+  /** `null`, keď zväčšuje len FSR. */
+  run: NetworkRun | null;
+  passes: DrawPass[];
   sharpenBindings: GPUBindGroup;
   textures: GPUTexture[];
   sizeBuffer: GPUBuffer;
 }
-
-type CreateTexture = (size: Size, layers?: number) => GPUTexture;
 
 const WORKGROUP = 8;
 const SETTINGS_BYTES = 32;
@@ -57,10 +56,14 @@ export class UpscalePipeline {
     });
   }
 
+  usesDetailedNetwork({ mode, detail }: FrameOptions): boolean {
+    return mode === "ai" && this.pickNetwork(detail) === this.gpu.networks.detailed;
+  }
+
   /** Čím sa pri týchto nastaveniach zväčšuje. */
-  method({ mode, detail }: FrameOptions): string {
-    if (mode === "fsr") return "FSR";
-    return this.pickNetwork(detail) === this.gpu.networks.light ? "ľahká sieť" : "podrobná sieť";
+  method(options: FrameOptions): string {
+    if (options.mode === "fsr") return "FSR";
+    return this.usesDetailedNetwork(options) ? "podrobná sieť" : "ľahká sieť";
   }
 
   /** `capture` dostane kópiu snímky v pôvodnom rozlíšení, z nej sa počíta pohyb. */
@@ -83,10 +86,8 @@ export class UpscalePipeline {
     const encoder = device.createCommandEncoder();
     this.loadFrame(encoder, video, source, chain.frame);
     if (capture) encoder.copyTextureToTexture({ texture: chain.frame }, { texture: capture }, [source.width, source.height]);
-    for (const pass of chain.passes) {
-      if (pass.target) this.draw(encoder, pass);
-      else this.compute(encoder, pass, source);
-    }
+    if (chain.run) this.compute(encoder, chain.run);
+    for (const pass of chain.passes) this.draw(encoder, pass);
     this.draw(encoder, {
       pipeline: programs.sharpen,
       bindings: chain.sharpenBindings,
@@ -154,9 +155,14 @@ export class UpscalePipeline {
     device.queue.writeBuffer(sizeBuffer, 0, new Float32Array([output.width, output.height]));
 
     const frame = texture(source);
-    const enlarged = network ? this.buildNetwork(network, frame, source, texture) : { image: frame, passes: [] };
-    const passes = [...enlarged.passes];
-    let image = enlarged.image;
+    const passes: DrawPass[] = [];
+    const run = network && connectNetwork(network, frame, texture, this.bind);
+    let image = frame;
+    if (run) {
+      image = texture(run.output);
+      const bindings = this.bind(programs.combine, [frame.createView(), run.fixes.createView({ dimension: "2d-array" })]);
+      passes.push({ pipeline: programs.combine, bindings, target: image.createView() });
+    }
     if (!sameSize(image, output)) {
       const scaled = texture(output);
       const pipeline = output.width > image.width ? programs.easu : programs.downscale;
@@ -170,61 +176,33 @@ export class UpscalePipeline {
       sampler,
       { buffer: this.settings },
     ]);
-    return { network, source, output, frame, passes, sharpenBindings, textures, sizeBuffer };
+    return { network, source, output, frame, run, passes, sharpenBindings, textures, sizeBuffer };
   }
 
-  /** Vrstvy siete, výsledkom je obraz s dvojnásobným rozlíšením. */
-  private buildNetwork(network: UpscalerNetwork, frame: GPUTexture, source: Size, texture: CreateTexture) {
-    const { programs } = this.gpu;
-    const { groups, layers } = network;
-    const layered = (item: GPUTexture) => item.createView({ dimension: "2d-array" });
-    const passes: Pass[] = [];
-    const single = (item: GPUTexture, baseArrayLayer: number) =>
-      item.createView({ dimension: "2d", baseArrayLayer, arrayLayerCount: 1 });
-    const run = (steps: NetworkStep[], inputs: GPUTextureView[], layers: number) => {
-      const result = texture(source, layers);
-      for (const { pipeline, outputs, weights } of steps) {
-        const targets = outputs.map((output) => single(result, output));
-        const extra = weights ? [{ buffer: weights }] : [];
-        passes.push({ pipeline, bindings: this.bind(pipeline, [...inputs, ...targets, ...extra]) });
-      }
-      return result;
-    };
-
-    const [first, ...rest] = layers;
-    const last = rest.pop()!;
-    const features = [run(first, [frame.createView()], groups)];
-    for (const steps of rest) features.push(run(steps, [layered(features[features.length - 1])], groups));
-    const fixes = run(last, features.map(layered), OUTPUT_GROUPS);
-
-    const image = texture({ width: source.width * 2, height: source.height * 2 });
-    const bindings = this.bind(programs.combine, [frame.createView(), layered(fixes)]);
-    passes.push({ pipeline: programs.combine, bindings, target: image.createView() });
-    return { image, passes };
-  }
-
-  private bind(pipeline: GPURenderPipeline | GPUComputePipeline, resources: GPUBindingResource[]) {
-    return this.gpu.device.createBindGroup({
+  private readonly bind: Bind = (pipeline, resources) =>
+    this.gpu.device.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
       entries: resources.map((resource, binding) => ({ binding, resource })),
     });
-  }
 
-  private draw(encoder: GPUCommandEncoder, { pipeline, bindings, target }: Pass) {
+  private draw(encoder: GPUCommandEncoder, { pipeline, bindings, target }: DrawPass) {
     const pass = encoder.beginRenderPass({
-      colorAttachments: [{ view: target!, loadOp: "clear", storeOp: "store" }],
+      colorAttachments: [{ view: target, loadOp: "clear", storeOp: "store" }],
     });
-    pass.setPipeline(pipeline as GPURenderPipeline);
+    pass.setPipeline(pipeline);
     pass.setBindGroup(0, bindings);
     pass.draw(3);
     pass.end();
   }
 
-  private compute(encoder: GPUCommandEncoder, { pipeline, bindings }: Pass, { width, height }: Size) {
-    const pass = encoder.beginComputePass();
-    pass.setPipeline(pipeline as GPUComputePipeline);
-    pass.setBindGroup(0, bindings);
-    pass.dispatchWorkgroups(Math.ceil(width / WORKGROUP), Math.ceil(height / WORKGROUP));
+  private compute(encoder: GPUCommandEncoder, { passes, remember }: NetworkRun) {
+    const pass = encoder.beginComputePass({ label: "upscaler" });
+    for (const { pipeline, bindings, grid } of passes) {
+      pass.setPipeline(pipeline);
+      pass.setBindGroup(0, bindings);
+      pass.dispatchWorkgroups(Math.ceil(grid.width / WORKGROUP), Math.ceil(grid.height / WORKGROUP));
+    }
     pass.end();
+    remember(encoder);
   }
 }

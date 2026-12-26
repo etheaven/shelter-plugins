@@ -34,11 +34,11 @@ fn tapWeight(offset: vec2f, direction: vec2f, stretch: vec2f, lobe: f32, limit: 
   var offsets = array<vec2i, 12>(
     vec2i(0, -1), vec2i(1, -1), vec2i(-1, 0), vec2i(0, 0), vec2i(1, 0), vec2i(2, 0),
     vec2i(-1, 1), vec2i(0, 1), vec2i(1, 1), vec2i(2, 1), vec2i(0, 2), vec2i(1, 2));
-  var color: array<vec3f, 12>;
+  var color: array<vec4f, 12>;
   var l: array<f32, 12>;
   for (var i = 0; i < 12; i++) {
-    color[i] = loadClamped(source, origin + offsets[i]);
-    l[i] = luma(color[i]);
+    color[i] = loadAll(source, origin + offsets[i]);
+    l[i] = luma(color[i].rgb);
   }
   let s = edge((1.0 - f.x) * (1.0 - f.y), l[0], l[2], l[3], l[4], l[7]);
   let t = edge(f.x * (1.0 - f.y), l[1], l[3], l[4], l[5], l[8]);
@@ -52,7 +52,7 @@ fn tapWeight(offset: vec2f, direction: vec2f, stretch: vec2f, lobe: f32, limit: 
   let diagonal = 1.0 / max(abs(direction.x), abs(direction.y));
   let stretch = vec2f(1.0 + (diagonal - 1.0) * strength, 1.0 - 0.5 * strength);
   let lobe = 0.5 - 0.29 * strength;
-  var sum = vec3f(0.0);
+  var sum = vec4f(0.0);
   var total = 0.0;
   for (var i = 0; i < 12; i++) {
     let w = tapWeight(vec2f(offsets[i]) - f, direction, stretch, lobe, 1.0 / lobe);
@@ -61,10 +61,10 @@ fn tapWeight(offset: vec2f, direction: vec2f, stretch: vec2f, lobe: f32, limit: 
   }
   let low = min(min(color[3], color[4]), min(color[7], color[8]));
   let high = max(max(color[3], color[4]), max(color[7], color[8]));
-  return vec4f(clamp(sum / total, low, high), 1.0);
+  return clamp(sum / total, low, high);
 }`;
 
-/** Doostrenie, prípadne porovnanie s pôvodným obrazom v ľavej polovici. */
+/** Doostrenie všetkého okrem textu, prípadne porovnanie s pôvodným obrazom v ľavej polovici. */
 export const SHARPEN = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}
 struct Settings { outputSize: vec2f, sharpness: f32, split: f32, vivid: f32 }
 /** Polovica hrúbky deliacej čiary v pixeloch. */
@@ -75,9 +75,10 @@ const LINE = 2.0;
 @group(0) @binding(3) var<uniform> settings: Settings;
 
 fn sharpen(p: vec2i) -> vec3f {
+  let all = loadAll(image, p);
+  let center = all.rgb;
   let up = loadClamped(image, p + vec2i(0, -1));
   let left = loadClamped(image, p + vec2i(-1, 0));
-  let center = loadClamped(image, p);
   let right = loadClamped(image, p + vec2i(1, 0));
   let down = loadClamped(image, p + vec2i(0, 1));
   let low = min(min(up, left), min(right, down));
@@ -88,7 +89,7 @@ fn sharpen(p: vec2i) -> vec3f {
   let around = 0.25 * (luma(up) + luma(left) + luma(right) + luma(down));
   let range = luma(max(high, center) - min(low, center));
   let noise = 1.0 - 0.5 * saturate(abs(around - luma(center)) / max(range, 1e-5));
-  let lobe = max(-0.1875, min(max(limit.r, max(limit.g, limit.b)), 0.0)) * settings.sharpness * noise;
+  let lobe = max(-0.1875, min(max(limit.r, max(limit.g, limit.b)), 0.0)) * settings.sharpness * all.a * noise;
   return saturate((lobe * (up + left + right + down) + center) / (4.0 * lobe + 1.0));
 }
 

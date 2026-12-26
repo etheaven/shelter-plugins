@@ -1,4 +1,5 @@
 import { FULLSCREEN_VERTEX, LOAD_CLAMPED } from "./common.ts";
+import { OUTPUT_PIXELS, SCALE } from "./upscaler.ts";
 
 /** Skopíruje snímku z videa do bežnej textúry, prevod z YUV sa tak robí len raz. */
 export const COPY_VIDEO = /* wgsl */ `${FULLSCREEN_VERTEX}
@@ -15,12 +16,13 @@ fn catmullRom(x: f32) -> f32 {
   return ((-0.5 * t + 2.5) * t - 4.0) * t + 2.0;
 }`;
 
-/** Dvojnásobné zväčšenie: bikubika plus oprava zo siete. Sila opravy je už vo váhach poslednej vrstvy. */
+/** Výstup siete: bikubické zväčšenie 1,5× plus oprava. Každých 3×3 pixelov má opravu v jednom bode textúry. */
 export const COMBINE = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}${CATMULL_ROM}
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var fixes: texture_2d_array<f32>;
+fn channel(block: vec2i, index: i32) -> f32 { return textureLoad(fixes, block, index / 4, 0)[index % 4]; }
 @fragment fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
-  let center = position.xy * 0.5 - 0.5;
+  let center = position.xy / ${SCALE} - 0.5;
   let base = vec2i(floor(center));
   let f = center - floor(center);
   var color = vec3f(0.0);
@@ -30,13 +32,15 @@ export const COMBINE = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}${CATMULL_
     }
   }
   let pixel = vec2i(position.xy);
-  let cell = pixel / 2;
-  let i = (pixel.x & 1) + 2 * (pixel.y & 1);
-  let fix = vec3f(textureLoad(fixes, cell, 0, 0)[i], textureLoad(fixes, cell, 1, 0)[i], textureLoad(fixes, cell, 2, 0)[i]);
-  return vec4f(saturate(color + fix), 1.0);
+  let block = min(pixel / ${OUTPUT_PIXELS}, vec2i(textureDimensions(fixes)) - 1);
+  let cell = pixel % ${OUTPUT_PIXELS};
+  let i = cell.x + ${OUTPUT_PIXELS} * cell.y;
+  let fix = vec3f(channel(block, i), channel(block, 9 + i), channel(block, 18 + i));
+  let text = 1.0 / (1.0 + exp(-channel(block, 27)));
+  return vec4f(saturate(color + fix), 1.0 - text);
 }`;
 
-/** Zmenšenie s vyhladením, keď je okno menšie než dvojnásobok zdroja. */
+/** Zmenšenie s vyhladením, keď je okno menšie než výstup siete. */
 export const DOWNSCALE = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}${CATMULL_ROM}
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> outputSize: vec2f;
@@ -45,15 +49,15 @@ export const DOWNSCALE = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}${CATMUL
   let center = position.xy * ratio - 0.5;
   let first = vec2i(ceil(center - 2.0 * ratio));
   let last = vec2i(floor(center + 2.0 * ratio));
-  var color = vec3f(0.0);
+  var color = vec4f(0.0);
   var total = 0.0;
   for (var y = first.y; y <= last.y; y++) {
     let wy = catmullRom((center.y - f32(y)) / ratio.y);
     for (var x = first.x; x <= last.x; x++) {
       let w = wy * catmullRom((center.x - f32(x)) / ratio.x);
-      color += loadClamped(source, vec2i(x, y)) * w;
+      color += loadAll(source, vec2i(x, y)) * w;
       total += w;
     }
   }
-  return vec4f(saturate(color / total), 1.0);
+  return saturate(color / total);
 }`;

@@ -1,10 +1,10 @@
 import { describeReport } from "./describe.ts";
 import { FrameRate } from "./frame-rate.ts";
 import { Fullscreen } from "./fullscreen.ts";
-import { planOutput, type Size } from "./geometry.ts";
+import { centeredCorner, planOutput, type Size } from "./geometry.ts";
 import type { Gpu } from "./gpu.ts";
 import type { MotionNetwork } from "./interpolation/network.ts";
-import { SmoothPolicy, type SmoothMode } from "./interpolation/policy.ts";
+import { NetworkPolicy, SmoothPolicy, type SmoothMode } from "./interpolation/policy.ts";
 import { SmoothStream } from "./interpolation/smooth-stream.ts";
 import { StreamPanel, type MountPanel } from "./panel.ts";
 import { UpscalePipeline, type FrameOptions } from "./pipeline.ts";
@@ -49,6 +49,10 @@ const DEFAULT_REFRESH_RATE = 60;
 const DISABLED_TEXT = "Vypnuté, vidíš pôvodný stream";
 const TOO_SMALL_TEXT = "Okno so streamom je príliš malé";
 const COPIED_STYLES = ["objectFit", "objectPosition", "borderRadius", "transform", "transformOrigin", "zIndex"] as const;
+/** O koľko pixelov smie plátno minúť mriežku displeja. */
+const ALIGN_TOLERANCE = 0.01;
+/** Prehliadač dlhšie čísla skracuje, porovnanie so starou hodnotou by potom nikdy nesedelo. */
+const px = (value: number) => `${Number(value.toFixed(3))}px`;
 
 /** Plátno položené presne na video. Pôvodné video ostáva pod ním nedotknuté. */
 export class StreamOverlay {
@@ -61,6 +65,7 @@ export class StreamOverlay {
   private readonly panel: StreamPanel;
   private readonly fullscreen: Fullscreen;
   private readonly policy = new SmoothPolicy();
+  private readonly networkPolicy = new NetworkPolicy();
   private readonly arrivals = new FrameRate();
   private readonly presentations = new FrameRate();
   private smooth: { network: MotionNetwork; stream: SmoothStream } | null = null;
@@ -143,13 +148,15 @@ export class StreamOverlay {
     if (!active) return this.hide(DISABLED_TEXT);
     const plan = this.plan(source);
     if (!plan) return this.hide(TOO_SMALL_TEXT);
-    if (this.inFlight >= MAX_FRAMES_IN_FLIGHT) {
+    const { output, enlarge } = plan;
+    const settings = this.adjust(active, enlarge, now);
+    const skip = this.inFlight >= MAX_FRAMES_IN_FLIGHT;
+    if (!this.smooth && this.pipeline.usesDetailedNetwork(settings)) this.networkPolicy.record(skip, now);
+    if (skip) {
       this.skipped++;
       return;
     }
 
-    const { output, enlarge } = plan;
-    const settings: OverlayOptions = enlarge ? active : { ...active, mode: "fsr" };
     this.place(output);
     this.report = {
       gpu: this.config.gpu.name,
@@ -172,17 +179,17 @@ export class StreamOverlay {
     this.track();
   }
 
+  /** Zdroj, ktorý netreba zväčšiť, stačí doostriť. Preťaženej karte pomôže ľahká sieť, ak si používateľ nevybral inú. */
+  private adjust(options: OverlayOptions, enlarge: boolean, now: number): OverlayOptions {
+    if (!enlarge) return { ...options, mode: "fsr" };
+    const resting = options.detail === "auto" && this.networkPolicy.isResting(now);
+    return resting ? { ...options, detail: "light" } : options;
+  }
+
   /** Zapne alebo vypne medzisnímky podľa nastavenia, rýchlosti streamu a výkonu GPU. */
-  private updateSmoothing(options: OverlayOptions, source: Size, sourceRate: number, now: number) {
-    const { gpu } = this.config;
-    const { smooth: mode } = options;
-    const lighten = () => {
-      const possible = options.mode === "ai" && options.detail === "auto" && gpu.detailedIsFast;
-      if (possible) gpu.detailedIsFast = false;
-      return possible;
-    };
+  private updateSmoothing({ smooth: mode }: OverlayOptions, source: Size, sourceRate: number, now: number) {
     const milliseconds = this.smooth?.stream.milliseconds ?? 0;
-    const wanted = this.policy.decide({ mode, sourceRate, refreshRate: this.refreshRate, milliseconds, now, lighten });
+    const wanted = this.policy.decide({ mode, sourceRate, refreshRate: this.refreshRate, milliseconds, now });
     const network = wanted ? this.config.motionNetwork(source) : null;
     if (network && this.smooth?.network === network) return this.smooth;
     this.stopSmoothing();
@@ -232,24 +239,45 @@ export class StreamOverlay {
   }
 
   /** Zosúladí polohu a vzhľad plátna s videom, aj keď ho Discord medzitým presunul. */
-  private place({ width, height }: Size) {
+  private place(output: Size) {
     const { video } = this.config;
     if (this.canvas.previousElementSibling !== video) video.after(this.canvas);
-    if (this.canvas.width !== width) this.canvas.width = width;
-    if (this.canvas.height !== height) this.canvas.height = height;
+    if (this.canvas.width !== output.width) this.canvas.width = output.width;
+    if (this.canvas.height !== output.height) this.canvas.height = output.height;
 
     const computed = this.view.getComputedStyle(video);
-    const style: Record<string, string> = {
-      left: `${video.offsetLeft}px`,
-      top: `${video.offsetTop}px`,
-      width: `${video.offsetWidth}px`,
-      height: `${video.offsetHeight}px`,
-    };
-    for (const name of COPIED_STYLES) style[name] = computed[name];
-    for (const [name, value] of Object.entries(style)) {
-      const current = this.canvas.style as unknown as Record<string, string>;
-      if (current[name] !== value) current[name] = value;
+    const centered = computed.objectFit === "contain" && computed.objectPosition === "50% 50%";
+    if (centered && computed.transform === "none") return this.placeOnPixels(output, computed);
+    const box = { left: video.offsetLeft, top: video.offsetTop, width: video.offsetWidth, height: video.offsetHeight };
+    this.style(Object.fromEntries(COPIED_STYLES.map((name) => [name, computed[name]])));
+    this.style(Object.fromEntries(Object.entries(box).map(([name, value]) => [name, px(value)])));
+  }
+
+  /** Bežný prípad: jeden pixel plátna je presne jeden pixel displeja. */
+  private placeOnPixels({ width, height }: Size, { borderRadius, zIndex }: CSSStyleDeclaration) {
+    const { video } = this.config;
+    const { devicePixelRatio } = this.view;
+    this.style({
+      objectFit: "fill",
+      borderRadius,
+      zIndex,
+      transform: "none",
+      width: px(width / devicePixelRatio),
+      height: px(height / devicePixelRatio),
+    });
+    const wanted = centeredCorner({ width, height }, video.getBoundingClientRect(), devicePixelRatio);
+    const current = this.canvas.getBoundingClientRect();
+    // Skryté plátno nemá polohu. Dorovná sa pri ďalšej snímke.
+    if (!current.width) return this.style({ left: px(video.offsetLeft), top: px(video.offsetTop) });
+    for (const side of ["left", "top"] as const) {
+      const shift = wanted[side] - current[side];
+      if (Math.abs(shift) > ALIGN_TOLERANCE) this.style({ [side]: px(parseFloat(this.canvas.style[side]) + shift) });
     }
+  }
+
+  private style(values: Record<string, string>) {
+    const current = this.canvas.style as unknown as Record<string, string>;
+    for (const [name, value] of Object.entries(values)) if (current[name] !== value) current[name] = value;
   }
 
   private async track() {

@@ -3,9 +3,10 @@ import { addDetailedNetwork } from "./benchmark.ts";
 import { openGpu, type Gpu } from "./gpu.ts";
 import { MotionNetwork } from "./interpolation/network.ts";
 import motionWeights from "./interpolation/rife.bin";
-import { parseUpscalerWeights } from "./shaders/cnn.ts";
+import { DETAILED_SHAPE, LIGHT_SHAPE } from "./network-shapes.ts";
 import detailedWeights from "./shaders/upscaler-detailed.bin";
 import lightWeights from "./shaders/upscaler-light.bin";
+import { parseUpscalerWeights, type UpscalerShape } from "./shaders/upscaler.ts";
 import { StreamOverlay, type FrameReport, type OverlayOptions } from "./overlay.ts";
 import type { MountPanel } from "./panel.ts";
 
@@ -26,12 +27,8 @@ const STABLE_SOURCE_MS = 1500;
 
 const decodeBase64 = (text: string) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0)).buffer;
 
-/** Počet štvoríc kanálov v súboroch s váhami. */
-const LIGHT_GROUPS = 2;
-const DETAILED_GROUPS = 4;
-
-const loadUpscaler = (file: string, groups: number) =>
-  parseUpscalerWeights(new Float16Array(decodeBase64(file)), groups);
+const loadUpscaler = (file: string, shape: UpscalerShape) =>
+  parseUpscalerWeights(new Float16Array(decodeBase64(file)), shape);
 
 /** Drží jedno GPU zariadenie a jedno prekrytie na každé sledované video. */
 export class UpscaleManager {
@@ -116,9 +113,9 @@ export class UpscaleManager {
 
   /** Po neúspechu alebo strate GPU sa pri ďalšom videu skúsi otvoriť znova. */
   private device(): Promise<Gpu> {
-    this.gpu ??= openGpu(loadUpscaler(lightWeights, LIGHT_GROUPS)).then(
+    this.gpu ??= openGpu(loadUpscaler(lightWeights, LIGHT_SHAPE)).then(
       (gpu) => {
-        addDetailedNetwork(gpu, loadUpscaler(detailedWeights, DETAILED_GROUPS)).then((milliseconds) => {
+        addDetailedNetwork(gpu, loadUpscaler(detailedWeights, DETAILED_SHAPE)).then((milliseconds) => {
           gpu.name += ` (${milliseconds.toFixed(1)} ms)`;
         }, this.config.onError);
         gpu.device.lost.then(() => this.recover());

@@ -3,6 +3,11 @@ export interface Size {
   height: number;
 }
 
+export interface Corner {
+  left: number;
+  top: number;
+}
+
 export interface Plan {
   /** Rozlíšenie, v ktorom treba snímku vykresliť, aby sedela na pixely displeja. */
   output: Size;
@@ -43,6 +48,16 @@ export function planOutput(source: Size, box: Size, pixelRatio: number, objectFi
     output: { width: Math.round(source.width * scale), height: Math.round(source.height * scale) },
     enlarge: scale >= minimumEnlarge(source),
   };
+}
+
+/**
+ * Ľavý horný roh obrazu v strede videa, v súradniciach okna. Vychádza na celý pixel displeja,
+ * inak by prehliadač hotový obraz ešte raz prevzorkoval a rozmazal text.
+ */
+export function centeredCorner(output: Size, box: Size & Corner, pixelRatio: number): Corner {
+  const snap = (start: number, length: number, pixels: number) =>
+    Math.round((start + length / 2) * pixelRatio - pixels / 2) / pixelRatio;
+  return { left: snap(box.left, box.width, output.width), top: snap(box.top, box.height, output.height) };
 }
 
 export const sameSize = (a: Size, b: Size) => a.width === b.width && a.height === b.height;

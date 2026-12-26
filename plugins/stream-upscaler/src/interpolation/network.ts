@@ -17,8 +17,12 @@ import { comparisonShader, compositeShader } from "./composite.ts";
 
 /** Sieť zmenšuje obraz až 128-krát, preto musí byť rozmer jeho násobkom. */
 const ALIGNMENT = 128;
-const SCALES = [32, 16, 8, 4, 1];
-const WIDTHS = [192, 128, 96, 64, 24];
+/**
+ * Pôvodná sieť má päť blokov s mierkami 32, 16, 8, 4 a 1. Bez druhého a s posledným v mierke 2 je o tretinu
+ * rýchlejšia, pohyb je horší o 0,5 dB a text o 0,4 dB lepší.
+ */
+const SCALES = [32, 8, 4, 2];
+const WIDTHS = [192, 96, 64, 24];
 const RESIDUAL_LAYERS = 8;
 const ENCODER_GROUPS = 4;
 const BLOCK_OUTPUT_GROUPS = 13;

@@ -8,8 +8,6 @@ interface Conditions {
   /** Čas GPU na jednu snímku vrátane medzisnímky. */
   milliseconds: number;
   now: number;
-  /** Skúsi odľahčiť GPU inak než vypnutím medzisnímok. Vráti `false`, keď už niet čo ubrať. */
-  lighten: () => boolean;
 }
 
 /** Pri menej snímkach ide skôr o prezentáciu alebo zaseknutý prenos než o hru. */
@@ -24,7 +22,7 @@ const OVERLOAD_MS = 1500;
 const FIRST_RETRY_MS = 60_000;
 const MAX_RETRY_MS = 600_000;
 
-/** Rozhoduje, či dopočítavať medzisnímky. Keď GPU nestíha, najprv uberie zo zväčšovania a potom ich na chvíľu vypne. */
+/** Rozhoduje, či dopočítavať medzisnímky. Keď GPU nestíha, na chvíľu ich vypne, ostrý text má prednosť pred plynulosťou. */
 export class SmoothPolicy {
   private overloadedSince: number | null = null;
   private blockedUntil = 0;
@@ -35,7 +33,7 @@ export class SmoothPolicy {
     return now < this.blockedUntil;
   }
 
-  decide({ mode, sourceRate, refreshRate, milliseconds, now, lighten }: Conditions): boolean {
+  decide({ mode, sourceRate, refreshRate, milliseconds, now }: Conditions): boolean {
     if (mode === "off" || sourceRate < MIN_SOURCE_RATE || refreshRate < sourceRate * MIN_GAIN) return this.stop();
     if (mode === "auto" && sourceRate > AUTO_MAX_SOURCE_RATE) return this.stop();
     if (this.isBlocked(now)) return false;
@@ -46,7 +44,6 @@ export class SmoothPolicy {
     if (this.overloadedSince === null || now - this.overloadedSince < OVERLOAD_MS) return true;
 
     this.overloadedSince = null;
-    if (lighten()) return true;
     this.blockedUntil = now + this.retryMs;
     this.retryMs = Math.min(this.retryMs * 2, MAX_RETRY_MS);
     return this.stop();
@@ -55,5 +52,32 @@ export class SmoothPolicy {
   private stop() {
     this.overloadedSince = null;
     return false;
+  }
+}
+
+/** Úsek, z ktorého sa počíta podiel vynechaných snímok. */
+const RECORD_MS = 3000;
+const MIN_RECORDED_FRAMES = 30;
+const MAX_SKIPPED_SHARE = 0.25;
+
+/** Keď karta vynecháva snímky aj bez medzisnímok, podrobná sieť si na čas oddýchne a zväčšuje ľahká. */
+export class NetworkPolicy {
+  private frames: { at: number; skipped: boolean }[] = [];
+  private restUntil = 0;
+  private restMs = FIRST_RETRY_MS;
+
+  isResting(now: number) {
+    return now < this.restUntil;
+  }
+
+  /** Zapíše snímku, ktorú mala spracovať podrobná sieť. */
+  record(skipped: boolean, now: number) {
+    if (this.isResting(now)) return;
+    this.frames = [...this.frames.filter(({ at }) => now - at < RECORD_MS), { at: now, skipped }];
+    const share = this.frames.filter((frame) => frame.skipped).length / this.frames.length;
+    if (this.frames.length < MIN_RECORDED_FRAMES || share < MAX_SKIPPED_SHARE) return;
+    this.frames = [];
+    this.restUntil = now + this.restMs;
+    this.restMs = Math.min(this.restMs * 2, MAX_RETRY_MS);
   }
 }

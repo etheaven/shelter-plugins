@@ -28,23 +28,26 @@ Zväčší sledovaný stream cez GPU na rozlíšenie displeja, doostrí ho, vyč
 
 **Ovládanie** je priamo na streame. Po spustení sa hore na 8 sekúnd ukáže karta, rozlíšenie a skutočné fps. Keď nad streamom pohneš myšou, pribudnú tlačidlá na vypnutie, porovnanie s pôvodným obrazom a **celú obrazovku** a posuvníky ostrosti a kontrastu. Discord na svojej celej obrazovke nechá dole lištu s účastníkmi a stream má na 1080p monitore len asi 1400 px. Tlačidlo pluginu ho dá naozaj cez celý monitor, späť sa ide klávesom Esc. Skratky: `Ctrl + Alt + U` zapne a vypne, `Ctrl + Alt + P` porovná. Zvyšok je v nastaveniach pluginu, tie však stream na ten čas skryjú.
 
-**Merania** (LoL 720p30, 2,5 Mb/s, predvolené nastavenia; čitateľnosť = podiel písmen, ktoré prečíta OCR v macOS zo 470 riadkov):
+**Text.** Sieť kreslí z 720p priamo 1080p, takže písmená sadnú na pixely monitora. Pamätá si predošlé snímky a text, ktorý kompresia pri pohybe pozadia miestami vymaže, si z nich poskladá. Miesta s textom sama spozná a posuvník ostrosti sa ich netýka, inak by písmená zhrubli.
 
-| | VMAF NEG | Najmenší text | Bežný text |
-|---|---|---|---|
-| Bez pluginu | 58 | 95,2 % | 98,7 % |
-| Ľahká sieť | 79 | 91,3 % | 98,3 % |
-| **Podrobná sieť** | **78** | **92,5 %** | **99,1 %** |
+**Merania** na šiestich záberoch z LoL, ktoré sieť nikdy nevidela: 430 riadkov chatu veľkosti 11 až 18 px, 720p30, 2,5 až 4 Mb/s, predvolené nastavenia. Čitateľnosť je podiel písmen, ktoré na 1080p prečíta OCR v macOS.
 
-VMAF je meraný proti originálu v 1440p, s ostrosťou 50 a bez kontrastu. Siete sa učili podľa veľkej siete Real-ESRGAN na čisté hrany a hladké plochy, nie na najvyššiu vernosť. Preto je najdrobnejší text (asi 8 px v streame) o trochu horší než bez pluginu.
+| | Všetok text | 11 až 13 px | 14 až 18 px | Riadky bez chyby |
+|---|---|---|---|---|
+| Originál v 1080p | 99,4 % | 99,3 % | 99,5 % | 405 |
+| Bez pluginu | 90,7 % | 85,6 % | 94,7 % | 267 |
+| Verzia pred touto sieťou | 92,1 % | 87,3 % | 95,9 % | 247 |
+| Ľahká sieť | 93,6 % | 89,6 % | 96,7 % | 270 |
+| **Podrobná sieť** | **95,7 %** | **92,4 %** | **98,2 %** | **297** |
 
 | Čas GPU | Podrobná | Ľahká | Medzisnímka |
 |---|---|---|---|
-| RTX 4090 | 1,5 ms | 1,5 ms | 8,6 ms |
-| RTX 4060 Ti (4090 s taktom zníženým na 675 MHz) | 5,8 ms | 5 ms | 19,5 ms |
-| M4 Pro | 19 ms, nepoužije sa | 5 ms | 11 ms |
+| RTX 4090 | 3,1 ms | 0,7 ms | 4,4 ms |
+| RTX 4060 Ti (4090 s taktom zníženým na 675 MHz) | 9,9 ms | 2,3 ms | 12,4 ms |
 
-**Ako je postavený:** `watcher` nájde živé video, `manager` drží GPU a siete, `overlay` plátno, `panel` a `controls` ovládanie na streame, `pipeline` zväčšuje, `interpolation/` dopočítava medzisnímky. Siete sú natrénované na záberoch z hier stlačených tak ako v Discorde.
+Pri takto zníženom takte drží stream 1080p stabilne 30 → 60 fps s podrobnou sieťou. Na kartách, ktoré ju nestihnú do 17 ms (napríklad Apple M4 Pro), sa použije ľahká. Keď karta prestane stíhať, najprv sa na chvíľu vypnú medzisnímky, text ostane ostrý.
+
+**Ako je postavený:** `watcher` nájde živé video, `manager` drží GPU a siete, `overlay` plátno, `panel` a `controls` ovládanie na streame, `network` a `pipeline` zväčšujú, `interpolation/` dopočítava medzisnímky. Siete sú natrénované na záberoch z hier stlačených tak ako v Discorde.
 
 ## Príkazy
 

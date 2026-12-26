@@ -1,9 +1,10 @@
-import { buildNetwork, type Gpu } from "./gpu.ts";
+import type { Gpu } from "./gpu.ts";
+import { buildNetwork } from "./network.ts";
 import { UpscalePipeline, type FrameOptions } from "./pipeline.ts";
-import type { UpscalerWeights } from "./shaders/cnn.ts";
+import type { UpscalerWeights } from "./shaders/upscaler.ts";
 
-/** Pri 30 snímkach za sekundu musí ostať väčšina času na medzisnímky a na samotný Discord. */
-const MAX_MILLISECONDS = 11;
+/** Pri 30 snímkach za sekundu ostane polovica času na medzisnímky a na samotný Discord. */
+const MAX_MILLISECONDS = 17;
 const FRAMES = 12;
 const MIN_ROUNDS = 3;
 /** Karta sa z úsporného režimu prebúdza postupne, tak dlho jej treba dávať prácu. */
@@ -14,7 +15,7 @@ const OPTIONS: FrameOptions = { mode: "ai", detail: "high", sharpness: 0.5, spli
 
 /** Pripraví podrobnú sieť a zmeria, či ju táto karta stíha. Beží na pozadí, kým stream ide ľahkou. */
 export async function addDetailedNetwork(gpu: Gpu, weights: UpscalerWeights): Promise<number> {
-  gpu.networks.detailed = await buildNetwork(gpu, weights);
+  gpu.networks.detailed = await buildNetwork(gpu.device, gpu.vendor, weights);
   const milliseconds = await measure(gpu);
   gpu.detailedIsFast = milliseconds <= MAX_MILLISECONDS;
   return milliseconds;

@@ -1,0 +1,123 @@
+import { prelude } from "./common.ts";
+
+/** Spoločný základ konvolúcií 3×3 zväčšovacej siete. Kanály idú po štvoriciach, každá je jedna vrstva textúry. */
+export interface Layer {
+  /** Matice 4×4 po stĺpcoch v poradí [výstupná štvorica][vstupná štvorica][bod jadra]. */
+  kernels: ArrayLike<number>;
+  bias: ArrayLike<number>;
+}
+
+export interface LayerShape {
+  inputs: number;
+  outputs: number;
+}
+
+export interface ShaderTarget {
+  halfPrecision: boolean;
+  /**
+   * Váhy priamo v kóde shadera. NVIDIA je s nimi niekoľkokrát rýchlejšia, Apple naopak pomalšia
+   * (merané na RTX 4090 a M4 Pro), tam idú cez uniform.
+   */
+  constantWeights: boolean;
+}
+
+/** Shader, ktorý počíta časť výstupov jednej vrstvy. */
+export interface LayerPass {
+  code: string;
+  /** Vrstvy výstupnej textúry, do ktorých zapisuje. */
+  outputs: number[];
+  /** Matice pre uniform za sebou, alebo `null`, keď sú priamo v kóde. */
+  uniform: Float32Array | null;
+}
+
+export const TAPS = [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => [x, y] as const));
+const MATRIX_SIZE = 16;
+/** Toľko textúr smie jeden shader zapisovať na každej karte. */
+const MAX_OUTPUTS = 4;
+
+export const range = (count: number) => Array.from({ length: count }, (_, i) => i);
+export const chunks = <T>(items: T[], size = MAX_OUTPUTS): T[][] =>
+  range(Math.ceil(items.length / size)).map((i) => items.slice(i * size, (i + 1) * size));
+
+const list = (values: ArrayLike<number>, start: number, count: number) =>
+  range(count)
+    .map((i) => String(Number(values[start + i].toPrecision(5))))
+    .join(",");
+
+/** Rozdelí súvislé váhy zo súboru na vrstvy. */
+export function splitWeights(values: ArrayLike<number>, shapes: LayerShape[]): Layer[] {
+  let offset = 0;
+  const take = (count: number) => {
+    const part = Array.from({ length: count }, (_, i) => values[offset + i]);
+    offset += count;
+    return part;
+  };
+  const layers = shapes.map(({ inputs, outputs }) => ({
+    kernels: take(inputs * outputs * TAPS.length * MATRIX_SIZE),
+    bias: take(outputs * 4),
+  }));
+  if (offset !== values.length) throw new Error("Váhy zväčšovacej siete majú nesprávnu veľkosť");
+  return layers;
+}
+
+interface Convolution {
+  layer: Layer;
+  /** Koľko štvoríc má vstup vrstvy. */
+  inputs: number;
+  /** Výstupné štvorice, ktoré shader spočíta do premenných `s0`, `s1`… podľa poradia. */
+  sums: number[];
+  /** Vstupné textúry. */
+  bindings: string[];
+  /** Kód, ktorý v bode `q` načíta vstup do premenných `v0`, `v1`… */
+  read: string;
+  /** Vrstvy výstupnej textúry a výraz, ktorý sa do každej zapíše. */
+  outputs: { index: number; value: string }[];
+  /** Textúra, podľa ktorej sa určí rozmer. */
+  sized: string;
+  target: ShaderTarget;
+}
+
+/** Jedno spustenie počíta jeden pixel. Súčet ide po bodoch jadra, aby stačilo málo registrov. */
+export function convolutionPass(convolution: Convolution): LayerPass {
+  const { layer, inputs, sums, bindings, read, outputs, sized, target } = convolution;
+  const uniform: number[] = [];
+  const matrix = (index: number) => {
+    const at = index * MATRIX_SIZE;
+    if (target.constantWeights) return `M(${list(layer.kernels, at, MATRIX_SIZE)})`;
+    for (let i = 0; i < MATRIX_SIZE; i++) uniform.push(layer.kernels[at + i]);
+    return `weights[${uniform.length / MATRIX_SIZE - 1}]`;
+  };
+  const taps = TAPS.map(([x, y], tap) => {
+    const sum = (output: number) =>
+      range(inputs)
+        .map((input) => `${matrix((output * inputs + input) * TAPS.length + tap)} * v${input}`)
+        .join(" + ");
+    return `{
+    let q = clamp(p + vec2i(${x}, ${y}), vec2i(0), size - 1);
+    ${read}
+    ${sums.map((output, i) => `s${i} += ${sum(output)};`).join("\n    ")}
+  }`;
+  }).join("\n  ");
+  const declarations = [
+    ...bindings,
+    ...outputs.map((_, i) => `var out${i}: texture_storage_2d<rgba16float, write>;`),
+    ...(uniform.length ? [`var<uniform> weights: array<M, ${uniform.length / MATRIX_SIZE}>;`] : []),
+  ];
+  const code = /* wgsl */ `
+${prelude(target.halfPrecision)}
+fn leaky(v: V) -> V { return max(v, v * F(0.1)); }
+fn renew(old: V, gate: V, next: V) -> V {
+  let bounded = clamp(next, V(-1.0), V(1.0));
+  return old + (bounded + (next - bounded) * F(0.01) - old) / (exp(-gate) + F(1.0));
+}
+${declarations.map((declaration, i) => `@group(0) @binding(${i}) ${declaration}`).join("\n")}
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
+  let size = vec2i(textureDimensions(${sized}));
+  let p = vec2i(id.xy);
+  if (any(p >= size)) { return; }
+  ${sums.map((output, i) => `var s${i} = V(${list(layer.bias, output * 4, 4)});`).join(" ")}
+  ${taps}
+  ${outputs.map(({ value }, i) => `textureStore(out${i}, p, vec4f(${value}));`).join("\n  ")}
+}`;
+  return { code, outputs: outputs.map(({ index }) => index), uniform: uniform.length ? new Float32Array(uniform) : null };
+}

@@ -1,11 +1,9 @@
 # Cudzí kód
 
-- **Anime4K** (tvar siete Upscale CNN x2 L, váhy ľahkej siete z nej vychádzajú): Copyright (c) 2019 bloc97, https://github.com/bloc97/Anime4K
 - **RIFE 4.25 lite** (sieť na medzisnímky, váhy sú dotrénované): Copyright (c) 2021 hzwer, https://github.com/hzwer/Practical-RIFE
-- **WebSR** (váhy prevedené do JSON): Copyright (c) 2023 Sam Bhattacharyya, https://github.com/sb2702/websr
 - **FidelityFX Super Resolution 1.0** (EASU a RCAS): Copyright (c) 2021 Advanced Micro Devices, Inc., https://github.com/GPUOpen-Effects/FidelityFX-FSR
 
-Zväčšovacie siete sa učili napodobňovať **Real-ESRGAN general x4v3** (Copyright (c) 2021, Xintao Wang, licencia BSD 3-Clause, https://github.com/xinntao/Real-ESRGAN). Jeho kód ani váhy v plugine nie sú.
+Zväčšovacie siete sú vlastné, naučené od nuly. Mimo textu sa učili napodobňovať **Real-ESRGAN general x4v3** (Copyright (c) 2021, Xintao Wang, licencia BSD 3-Clause, https://github.com/xinntao/Real-ESRGAN). Jeho kód ani váhy v plugine nie sú.
 
 Kód a váhy zo zoznamu sú pod licenciou MIT:
 

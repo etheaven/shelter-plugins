@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SmoothPolicy } from "../../plugins/stream-upscaler/src/interpolation/policy.ts";
+import { NetworkPolicy, SmoothPolicy } from "../../plugins/stream-upscaler/src/interpolation/policy.ts";
 
-const normal = { mode: "auto", sourceRate: 30, refreshRate: 60, milliseconds: 15, now: 0, lighten: () => false } as const;
+const normal = { mode: "auto", sourceRate: 30, refreshRate: 60, milliseconds: 15, now: 0 } as const;
 
 test("auto dopĺňa 30 snímok, ale 60 už nechá tak", () => {
   assert.equal(new SmoothPolicy().decide(normal), true);
@@ -31,17 +31,6 @@ test("pri trvalom preťažení sa na minútu vypne, krátky výkyv nevadí", () 
   assert.equal(policy.decide({ ...normal, now: 64_000 }), true);
 });
 
-test("pred vypnutím medzisnímok najprv odľahčí zväčšovanie", () => {
-  const policy = new SmoothPolicy();
-  let steps = 1;
-  const slow = { ...normal, milliseconds: 31, lighten: () => steps-- > 0 };
-  assert.equal(policy.decide({ ...slow, now: 0 }), true);
-  assert.equal(policy.decide({ ...slow, now: 1600 }), true);
-  assert.equal(policy.isBlocked(1700), false);
-  assert.equal(policy.decide({ ...slow, now: 1700 }), true);
-  assert.equal(policy.decide({ ...slow, now: 3300 }), false);
-});
-
 test("pri opakovanom preťažení skúša znova čoraz zriedkavejšie", () => {
   const policy = new SmoothPolicy();
   const slow = { ...normal, milliseconds: 40 };
@@ -59,4 +48,38 @@ test("pri opakovanom preťažení skúša znova čoraz zriedkavejšie", () => {
   assert.equal(overload(700_000), 480_000);
   assert.equal(overload(1_400_000), 600_000);
   assert.equal(overload(2_300_000), 600_000);
+});
+
+/** Pustí snímky rýchlosťou 30 za sekundu, z každých štyroch sa `skipped` vynechá. Vráti čas poslednej. */
+function play(policy: NetworkPolicy, from: number, seconds: number, skipped: number) {
+  let now = from;
+  for (let i = 0; i < seconds * 30; i++) policy.record(i % 4 < skipped, (now = from + (i * 1000) / 30));
+  return now;
+}
+
+test("ojedinelé vynechané snímky podrobnú sieť nevypnú", () => {
+  const policy = new NetworkPolicy();
+  policy.record(true, 0);
+  assert.equal(policy.isResting(play(policy, 100, 20, 0)), false);
+});
+
+test("keď karta sústavne vynecháva snímky, na minútu oddýchne s ľahkou sieťou a potom skúsi znova", () => {
+  const policy = new NetworkPolicy();
+  const now = play(policy, 0, 4, 2);
+  assert.equal(policy.isResting(now), true);
+  assert.equal(policy.isResting(now + 61_000), false);
+});
+
+test("krátke zaseknutie nestačí, treba aspoň sekundu záznamu", () => {
+  const policy = new NetworkPolicy();
+  assert.equal(policy.isResting(play(policy, 0, 0.5, 4)), false);
+});
+
+test("opakovaný neúspech predlžuje oddych podrobnej siete", () => {
+  const policy = new NetworkPolicy();
+  const first = play(policy, 0, 4, 2);
+  assert.equal(policy.isResting(first + 61_000), false);
+  const second = play(policy, first + 61_000, 4, 2);
+  assert.equal(policy.isResting(second + 61_000), true);
+  assert.equal(policy.isResting(second + 121_000), false);
 });

@@ -5,11 +5,15 @@ export const FULLSCREEN_VERTEX = /* wgsl */ `
   return vec4f(corners[i], 0.0, 1.0);
 }`;
 
-/** Načítanie pixelu so zopakovaním okraja. */
+/**
+ * Načítanie pixelu so zopakovaním okraja. Štvrtý kanál hovorí, nakoľko sa má miesto doostrovať:
+ * 1 všade okrem textu, ktorý už ostrý nakreslila sieť.
+ */
 export const LOAD_CLAMPED = /* wgsl */ `
-fn loadClamped(image: texture_2d<f32>, p: vec2i) -> vec3f {
-  return textureLoad(image, clamp(p, vec2i(0), vec2i(textureDimensions(image)) - 1), 0).rgb;
+fn loadAll(image: texture_2d<f32>, p: vec2i) -> vec4f {
+  return textureLoad(image, clamp(p, vec2i(0), vec2i(textureDimensions(image)) - 1), 0);
 }
+fn loadClamped(image: texture_2d<f32>, p: vec2i) -> vec3f { return loadAll(image, p).rgb; }
 fn luma(c: vec3f) -> f32 { return 0.5 * c.r + c.g + 0.5 * c.b; }`;
 
 /** Spoločné typy výpočtových shaderov. Polovičná presnosť je na väčšine kariet rýchlejšia. */

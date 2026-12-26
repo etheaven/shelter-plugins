@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { planOutput } from "../../plugins/stream-upscaler/src/geometry.ts";
+import { centeredCorner, planOutput } from "../../plugins/stream-upscaler/src/geometry.ts";
 
 const HD = { width: 1280, height: 720 };
 const FULL_HD = { width: 1920, height: 1080 };
@@ -48,4 +48,25 @@ test("zdroj bez rozmerov alebo skrytý box nič neplánuje", () => {
   assert.equal(planOutput({ width: 0, height: 0 }, { width: 800, height: 600 }, 2, "contain"), null);
   assert.equal(planOutput({ width: 2, height: 2 }, { width: 800, height: 600 }, 2, "contain"), null);
   assert.equal(planOutput(HD, { width: 0, height: 0 }, 2, "contain"), null);
+});
+
+test("obraz začína na celom pixeli displeja, aj keď má video neceločíselnú polohu", () => {
+  const boxes = [
+    { left: 12.3, top: 7.6, width: 1400.4, height: 787.7 },
+    { left: 33.5, top: 20.5, width: 1333.33, height: 750 },
+    { left: 0, top: 0, width: 1601, height: 800 },
+  ];
+  for (const ratio of [1, 1.25, 1.5, 2])
+    for (const box of boxes) {
+      const { output } = planOutput(HD, box, ratio, "contain")!;
+      const { left, top } = centeredCorner(output, box, ratio);
+      for (const [corner, start, length, pixels] of [
+        [left, box.left, box.width, output.width],
+        [top, box.top, box.height, output.height],
+      ]) {
+        const inPixels = corner * ratio;
+        assert.ok(Math.abs(inPixels - Math.round(inPixels)) < 1e-6, `${inPixels}`);
+        assert.ok(Math.abs(inPixels + pixels / 2 - (start + length / 2) * ratio) <= 0.5 + 1e-6);
+      }
+    }
 });
