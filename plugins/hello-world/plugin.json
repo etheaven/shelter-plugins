@@ -1,0 +1,5 @@
+{
+  "name": "Hello World",
+  "author": "etheaven",
+  "description": "Ukážkový shelter plugin: toast, nastavenia, uložené dáta a Flux udalosť"
+}

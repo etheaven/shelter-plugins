@@ -1,0 +1,17 @@
+{
+  "type": "module",
+  "workspaces": [
+    "plugins/*"
+  ],
+  "scripts": {
+    "build": "lune ci",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@uwu/lune": "^1.6.2",
+    "@uwu/shelter-defs": "^1.4.1",
+    "@webgpu/types": "^0.1.74",
+    "typescript": "^7.1.2"
+  }
+}

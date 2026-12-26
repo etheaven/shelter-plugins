@@ -1,0 +1,122 @@
+import { FULLSCREEN_VERTEX, LOAD_CLAMPED } from "./common.ts";
+
+/**
+ * AMD FidelityFX Super Resolution 1.0, prepis do WGSL. Pôvodný kód má licenciu MIT.
+ * EASU zväčšuje pozdĺž hrán, RCAS potom doostruje bez presvetlených obrysov.
+ */
+export const EASU = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}
+@group(0) @binding(0) var source: texture_2d<f32>;
+@group(0) @binding(1) var<uniform> outputSize: vec2f;
+
+struct Edge { direction: vec2f, strength: f32 }
+
+fn edge(weight: f32, up: f32, left: f32, center: f32, right: f32, down: f32) -> Edge {
+  let dx = right - left;
+  let dy = down - up;
+  let sx = saturate(abs(dx) / max(max(abs(right - center), abs(center - left)), 1e-5));
+  let sy = saturate(abs(dy) / max(max(abs(down - center), abs(center - up)), 1e-5));
+  return Edge(vec2f(dx, dy) * weight, (sx * sx + sy * sy) * weight);
+}
+
+fn tapWeight(offset: vec2f, direction: vec2f, stretch: vec2f, lobe: f32, limit: f32) -> f32 {
+  let v = vec2f(dot(offset, direction), dot(offset, vec2f(-direction.y, direction.x))) * stretch;
+  let d = min(dot(v, v), limit);
+  let base = 0.4 * d - 1.0;
+  let window = lobe * d - 1.0;
+  return (1.5625 * base * base - 0.5625) * window * window;
+}
+
+@fragment fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  let center = position.xy * vec2f(textureDimensions(source)) / outputSize - 0.5;
+  let origin = vec2i(floor(center));
+  let f = center - floor(center);
+  // Dvanásť okolitých pixelov, poradie: b c / e f g h / i j k l / n o
+  var offsets = array<vec2i, 12>(
+    vec2i(0, -1), vec2i(1, -1), vec2i(-1, 0), vec2i(0, 0), vec2i(1, 0), vec2i(2, 0),
+    vec2i(-1, 1), vec2i(0, 1), vec2i(1, 1), vec2i(2, 1), vec2i(0, 2), vec2i(1, 2));
+  var color: array<vec3f, 12>;
+  var l: array<f32, 12>;
+  for (var i = 0; i < 12; i++) {
+    color[i] = loadClamped(source, origin + offsets[i]);
+    l[i] = luma(color[i]);
+  }
+  let s = edge((1.0 - f.x) * (1.0 - f.y), l[0], l[2], l[3], l[4], l[7]);
+  let t = edge(f.x * (1.0 - f.y), l[1], l[3], l[4], l[5], l[8]);
+  let u = edge((1.0 - f.x) * f.y, l[3], l[6], l[7], l[8], l[10]);
+  let v = edge(f.x * f.y, l[4], l[7], l[8], l[9], l[11]);
+  var direction = s.direction + t.direction + u.direction + v.direction;
+  let lengthSquared = dot(direction, direction);
+  direction = select(direction * inverseSqrt(max(lengthSquared, 1e-9)), vec2f(1.0, 0.0), lengthSquared < 1.0 / 32768.0);
+  let half = 0.5 * (s.strength + t.strength + u.strength + v.strength);
+  let strength = half * half;
+  let diagonal = 1.0 / max(abs(direction.x), abs(direction.y));
+  let stretch = vec2f(1.0 + (diagonal - 1.0) * strength, 1.0 - 0.5 * strength);
+  let lobe = 0.5 - 0.29 * strength;
+  var sum = vec3f(0.0);
+  var total = 0.0;
+  for (var i = 0; i < 12; i++) {
+    let w = tapWeight(vec2f(offsets[i]) - f, direction, stretch, lobe, 1.0 / lobe);
+    sum += color[i] * w;
+    total += w;
+  }
+  let low = min(min(color[3], color[4]), min(color[7], color[8]));
+  let high = max(max(color[3], color[4]), max(color[7], color[8]));
+  return vec4f(clamp(sum / total, low, high), 1.0);
+}`;
+
+/** Doostrenie, prípadne porovnanie s pôvodným obrazom v ľavej polovici. */
+export const SHARPEN = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}
+struct Settings { outputSize: vec2f, sharpness: f32, split: f32, vivid: f32 }
+/** Polovica hrúbky deliacej čiary v pixeloch. */
+const LINE = 2.0;
+@group(0) @binding(0) var image: texture_2d<f32>;
+@group(0) @binding(1) var original: texture_2d<f32>;
+@group(0) @binding(2) var linearSampler: sampler;
+@group(0) @binding(3) var<uniform> settings: Settings;
+
+fn sharpen(p: vec2i) -> vec3f {
+  let up = loadClamped(image, p + vec2i(0, -1));
+  let left = loadClamped(image, p + vec2i(-1, 0));
+  let center = loadClamped(image, p);
+  let right = loadClamped(image, p + vec2i(1, 0));
+  let down = loadClamped(image, p + vec2i(0, 1));
+  let low = min(min(up, left), min(right, down));
+  let high = max(max(up, left), max(right, down));
+  let hitLow = min(low, center) / max(4.0 * high, vec3f(1e-5));
+  let hitHigh = (1.0 - max(high, center)) / min(4.0 * low - 4.0, vec3f(-1e-5));
+  let limit = max(-hitLow, hitHigh);
+  let around = 0.25 * (luma(up) + luma(left) + luma(right) + luma(down));
+  let range = luma(max(high, center) - min(low, center));
+  let noise = 1.0 - 0.5 * saturate(abs(around - luma(center)) / max(range, 1e-5));
+  let lobe = max(-0.1875, min(max(limit.r, max(limit.g, limit.b)), 0.0)) * settings.sharpness * noise;
+  return saturate((lobe * (up + left + right + down) + center) / (4.0 * lobe + 1.0));
+}
+
+fn brightness(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+
+/** Zvýrazní rozdiel oproti širšiemu okoliu a oživí hlavne nevýrazné farby. */
+fn enliven(color: vec3f, uv: vec2f) -> vec3f {
+  let texel = 1.0 / vec2f(textureDimensions(original));
+  var around = 0.0;
+  for (var i = 0; i < 12; i++) {
+    let angle = f32(i) * 2.4;
+    let offset = vec2f(cos(angle), sin(angle)) * (4.0 + 2.0 * f32(i));
+    around += brightness(textureSampleLevel(original, linearSampler, uv + offset * texel, 0.0).rgb) / 12.0;
+  }
+  let level = brightness(color);
+  let detail = clamp(level - around, -0.2, 0.2) * (1.0 - 0.5 * abs(2.0 * level - 1.0));
+  let contrasted = saturate(color + detail * settings.vivid * 0.6);
+  let spread = max(contrasted.r, max(contrasted.g, contrasted.b)) - min(contrasted.r, min(contrasted.g, contrasted.b));
+  return saturate(mix(vec3f(brightness(contrasted)), contrasted, 1.0 + settings.vivid * 0.6 * (1.0 - spread)));
+}
+
+@fragment fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  if (settings.split > 0.0) {
+    let border = settings.split * settings.outputSize.x;
+    if (position.x < border - LINE) {
+      return vec4f(textureSampleLevel(original, linearSampler, position.xy / settings.outputSize, 0.0).rgb, 1.0);
+    }
+    if (position.x < border + LINE) { return vec4f(1.0); }
+  }
+  return vec4f(enliven(sharpen(vec2i(position.xy)), position.xy / settings.outputSize), 1.0);
+}`;

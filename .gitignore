@@ -1,0 +1,12 @@
+node_modules
+dist
+.pnpm-debug.log
+.idea
+.DS_Store
+reference/
+
+# Len pre mňa: poznámky, skripty pre konkrétne počítače, tréning sietí a zábery z cudzích videí
+memory.md
+tools/
+training/
+docs/
