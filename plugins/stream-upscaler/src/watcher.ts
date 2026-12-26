@@ -1,5 +1,6 @@
 /** Udalosti videa nebublajú, ale vo fáze zachytávania cez dokument prejdú. */
 const VIDEO_EVENTS = ["loadedmetadata", "playing", "resize"] as const;
+const CAPTURE = { capture: true };
 
 /** Živý prenos má ako zdroj MediaStream, bežné videá v správach majú URL. */
 export function isLiveVideo(node: unknown): node is HTMLVideoElement {
@@ -15,10 +16,10 @@ export function watchLiveVideos(target: Document, onVideo: (video: HTMLVideoElem
     if (isLiveVideo(node)) onVideo(node);
   };
   const onEvent = (event: Event) => check(event.target);
-  for (const type of VIDEO_EVENTS) target.addEventListener(type, onEvent, true);
+  for (const type of VIDEO_EVENTS) target.addEventListener(type, onEvent, CAPTURE);
   target.querySelectorAll("video").forEach(check);
   return () => {
-    for (const type of VIDEO_EVENTS) target.removeEventListener(type, onEvent, true);
+    for (const type of VIDEO_EVENTS) target.removeEventListener(type, onEvent, CAPTURE);
   };
 }
 
