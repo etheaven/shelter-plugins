@@ -5,7 +5,7 @@ export interface PanelContent {
   dispose(): void;
 }
 
-export type MountPanel = (host: HTMLElement) => PanelContent;
+export type MountPanel = (host: HTMLElement, toggleFullscreen: () => void) => PanelContent;
 
 const INTRO_MS = 8000;
 const IDLE_MS = 2500;
@@ -34,7 +34,7 @@ export class StreamPanel {
   private nextMove = 0;
   private visible = false;
 
-  constructor(video: HTMLVideoElement, mount: MountPanel) {
+  constructor(video: HTMLVideoElement, mount: (host: HTMLElement) => PanelContent) {
     this.video = video;
     this.target = video.ownerDocument;
     this.view = this.target.defaultView!;

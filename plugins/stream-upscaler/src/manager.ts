@@ -62,6 +62,11 @@ export class UpscaleManager {
     }
   }
 
+  /** Či sa práve nič nespracúva. */
+  get isIdle() {
+    return this.overlays.size === 0 && this.waiting.size === 0;
+  }
+
   flash() {
     this.overlays.forEach((overlay) => overlay.flash());
   }

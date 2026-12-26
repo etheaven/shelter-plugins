@@ -1,5 +1,6 @@
 import { describeReport } from "./describe.ts";
 import { FrameRate } from "./frame-rate.ts";
+import { Fullscreen } from "./fullscreen.ts";
 import { planOutput, type Size } from "./geometry.ts";
 import type { Gpu } from "./gpu.ts";
 import type { MotionNetwork } from "./interpolation/network.ts";
@@ -58,6 +59,7 @@ export class StreamOverlay {
   private readonly view: Window & typeof globalThis;
   private readonly resizeObserver: ResizeObserver;
   private readonly panel: StreamPanel;
+  private readonly fullscreen: Fullscreen;
   private readonly policy = new SmoothPolicy();
   private readonly arrivals = new FrameRate();
   private readonly presentations = new FrameRate();
@@ -78,7 +80,9 @@ export class StreamOverlay {
     this.canvas.dataset.streamUpscaler = "";
     this.canvas.setAttribute("aria-hidden", "true");
     Object.assign(this.canvas.style, { position: "absolute", pointerEvents: "none", display: "none" });
-    this.panel = new StreamPanel(video, config.mountPanel);
+    this.fullscreen = new Fullscreen(video);
+    const toggleFullscreen = () => void this.fullscreen.toggle().catch(config.onError);
+    this.panel = new StreamPanel(video, (host) => config.mountPanel(host, toggleFullscreen));
     this.panel.flash();
     this.context = this.canvas.getContext("webgpu")!;
     // Nie "opaque": pod úplne nepriehľadným plátnom Chromium video takmer prestane obnovovať
@@ -112,6 +116,7 @@ export class StreamOverlay {
     this.resizeObserver.disconnect();
     this.context.unconfigure();
     this.canvas.remove();
+    this.fullscreen.dispose();
     this.panel.dispose();
     this.pipeline.dispose();
     this.config.onDetached();

@@ -24,9 +24,9 @@ Zväčší sledovaný stream cez GPU na rozlíšenie displeja, doostrí ho, vyč
 **Inštalácia**
 
 1. Zapni hardvérovú akceleráciu: Legcord → Settings → Advanced → Hardware acceleration, v bežnom Discorde Nastavenia → Pokročilé. Reštartuj ho.
-2. *Shelter → Settings → Add Plugin*, vlož `https://etheaven.github.io/shelter-plugins/stream-upscaler` a zapni ho. Nové verzie si Discord stiahne sám pri štarte.
+2. *Shelter → Settings → Add Plugin*, vlož `https://etheaven.github.io/shelter-plugins/stream-upscaler` a zapni ho. Nové verzie si stiahne sám pri štarte Discordu a každú polhodinu, keď práve nič nepozeráš. Hneď sa dá aktualizovať ikonkou *Check for update* pri plugine, Discord netreba reštartovať.
 
-**Ovládanie** je priamo na streame. Po spustení sa hore na 8 sekúnd ukáže karta, rozlíšenie a skutočné fps. Keď nad streamom pohneš myšou, pribudnú tlačidlá na vypnutie a porovnanie s pôvodným obrazom a posuvníky ostrosti a kontrastu. Skratky: `Ctrl + Alt + U` zapne a vypne, `Ctrl + Alt + P` porovná. Zvyšok je v nastaveniach pluginu, tie však stream na ten čas skryjú.
+**Ovládanie** je priamo na streame. Po spustení sa hore na 8 sekúnd ukáže karta, rozlíšenie a skutočné fps. Keď nad streamom pohneš myšou, pribudnú tlačidlá na vypnutie, porovnanie s pôvodným obrazom a **celú obrazovku** a posuvníky ostrosti a kontrastu. Discord na svojej celej obrazovke nechá dole lištu s účastníkmi a stream má na 1080p monitore len asi 1400 px. Tlačidlo pluginu ho dá naozaj cez celý monitor, späť sa ide klávesom Esc. Skratky: `Ctrl + Alt + U` zapne a vypne, `Ctrl + Alt + P` porovná. Zvyšok je v nastaveniach pluginu, tie však stream na ten čas skryjú.
 
 **Merania** (LoL 720p30, 2,5 Mb/s, predvolené nastavenia; čitateľnosť = podiel písmen, ktoré prečíta OCR v macOS zo 470 riadkov):
 

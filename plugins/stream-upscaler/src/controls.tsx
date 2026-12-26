@@ -24,6 +24,7 @@ interface ControlsProps {
   settings: ControlSettings;
   expanded: boolean;
   status: string;
+  onFullscreen: () => void;
 }
 
 const PANEL: JSX.CSSProperties = {
@@ -87,6 +88,9 @@ export function StreamControls(props: ControlsProps) {
             on:click={toggleCompare}
           >
             Porovnať
+          </button>
+          <button type="button" style={buttonStyle(false)} on:mousedown={keepFocus} on:click={props.onFullscreen}>
+            Celá obrazovka
           </button>
           <For each={SLIDERS}>
             {({ key, label }) => (

@@ -10,6 +10,7 @@ import type { FrameReport, OverlayOptions } from "./src/overlay.ts";
 import type { MountPanel } from "./src/panel.ts";
 import { restartIfStoreIsDetached } from "./src/persistence.ts";
 import type { Detail, Mode } from "./src/pipeline.ts";
+import { updateWhenIdle } from "./src/self-update.ts";
 import { createShortcuts } from "./src/shortcuts.ts";
 import { watchDocuments, watchLiveVideos, type PopoutWindows } from "./src/watcher.ts";
 
@@ -73,10 +74,15 @@ const mirrorOptions = () =>
     return dispose;
   });
 
-const mountPanel: MountPanel = (host) => {
+const mountPanel: MountPanel = (host, toggleFullscreen) => {
   const [expanded, setExpanded] = createSignal(false);
   const [status, setStatus] = createSignal("Pripravujem upscaling…");
-  const dispose = render(() => <StreamControls settings={store} expanded={expanded()} status={status()} />, host);
+  const dispose = render(
+    () => (
+      <StreamControls settings={store} expanded={expanded()} status={status()} onFullscreen={toggleFullscreen} />
+    ),
+    host,
+  );
   return { expand: setExpanded, status: setStatus, dispose };
 };
 
@@ -119,6 +125,12 @@ function stopOtherCopies() {
   showToast({ title: NAME, content: "Vypol som starú kópiu pluginu, v Shelteri ju môžeš zmazať.", duration: 6000 });
 }
 
+/** Kópia nahratá zo súboru alebo s vypnutou aktualizáciou sa nemení. */
+async function updateSelf() {
+  const { local, update } = plugins.installedPlugins()[plugin.id];
+  if (!local && update) await plugins.updatePlugin(plugin.id);
+}
+
 function start() {
   stopOtherCopies();
   const stopMirroring = mirrorOptions();
@@ -138,7 +150,13 @@ function start() {
       target.removeEventListener("keydown", handleKey, true);
     };
   });
+  const stopUpdating = updateWhenIdle({
+    isIdle: () => manager.isIdle,
+    update: updateSelf,
+    onError: (error) => log(["[stream-upscaler]", error], "warn"),
+  });
   stop = () => {
+    stopUpdating();
     stopWatching();
     manager.stop();
     stopMirroring();
