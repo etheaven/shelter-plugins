@@ -30,26 +30,40 @@ Upscales the stream you are watching to your display's resolution on your GPU, s
 
 **Text.** The network draws 1080p directly from 720p, so letters land on the monitor's pixels. It remembers previous frames and uses them to piece together text that compression erases in places while the background moves. It recognises text on its own and the sharpness slider leaves it alone, otherwise the letters would get thicker.
 
+Text in windows is harder than in-game chat. The League client, champion select or a browser does not grow with the monitor's resolution, so in a 720p stream its letters are often only 5 to 8 pixels tall. The networks have learned on hundreds of such screens in about a hundred fonts. Where a letter cannot be made out, they leave it slightly blurred instead of drawing a sharp wrong one.
+
 **Measurements** on six LoL clips the network has never seen: 430 lines of chat, 11 to 18 px, 720p30, 2.5 to 4 Mb/s, default settings. Readability is the share of characters that the macOS OCR reads at 1080p.
 
 | | All text | 11 to 13 px | 14 to 18 px | Lines without a mistake |
 |---|---|---|---|---|
 | Original in 1080p | 99.4% | 99.3% | 99.5% | 405 |
 | Without the plugin | 90.7% | 85.6% | 94.7% | 267 |
-| Version before this network | 92.1% | 87.3% | 95.9% | 247 |
-| Light network | 93.6% | 89.6% | 96.7% | 270 |
-| **Detailed network** | **95.7%** | **92.4%** | **98.2%** | **297** |
+| Light network | 94.0% | 90.3% | 96.8% | 285 |
+| Medium network | 94.0% | 90.4% | 96.9% | 295 |
+| **Detailed network** | **95.6%** | **92.9%** | **97.7%** | **308** |
 
-| GPU time | Detailed | Light | In-between frame |
-|---|---|---|---|
-| RTX 4090 | 3.1 ms | 0.7 ms | 4.4 ms |
-| RTX 4060 Ti | 9.3 ms | 2.2 ms | 10.2 ms |
+The same for windows: 458 lines on 14 screens laid out like the League client, champion select and web pages, on 1080p and 1440p desktops, half of them in fonts the networks have never seen. Sizes are font heights in the 720p stream.
 
-An RTX 4060 Ti holds a 1080p stream at a steady 30 → 60 fps with the detailed network, at 68% load. Cards that cannot run it within 17 ms (the Apple M4 Pro, for example) use the light one. When the card stops keeping up, frame interpolation is paused first and text stays sharp.
+| | All text | Under 6 px | 6 to 7.5 px | 7.5 to 9 px | Over 9 px | Lines without a mistake |
+|---|---|---|---|---|---|---|
+| Original in 1080p | 98.5% | 94.9% | 99.0% | 99.5% | 99.9% | 422 |
+| Without the plugin | 83.2% | 53.0% | 82.8% | 94.0% | 98.4% | 249 |
+| Detailed network before it learned windows | 83.5% | 51.7% | 86.1% | 92.0% | 99.1% | 265 |
+| Light network | 87.3% | 61.7% | 89.4% | 94.4% | 99.4% | 293 |
+| Medium network | 88.4% | 63.4% | 91.8% | 94.8% | 99.4% | 299 |
+| **Detailed network** | **88.8%** | **67.6%** | **90.2%** | **94.5%** | **99.4%** | **296** |
+
+| GPU time | Detailed | Medium | Light | In-between frame |
+|---|---|---|---|---|
+| RTX 4090 | 3.1 ms | not needed | 0.7 ms | 4.4 ms |
+| RTX 4060 Ti | 9.3 ms | not needed | 2.2 ms | 10.2 ms |
+| Apple M4 Pro | 32.8 ms | 12.8 ms | 6.5 ms | |
+
+An RTX 4060 Ti holds a 1080p stream at a steady 30 → 60 fps with the detailed network, at 68% load. Cards that cannot run it within 17 ms get the medium one (the Apple M4 Pro, for example), and if even that is too much, the light one. When the card stops keeping up, frame interpolation is paused first and text stays sharp.
 
 **After installation and after every new version**, the first stream has to compile the networks for your card. Meanwhile the light network does the upscaling, 60 fps arrives after about 16 seconds and the detailed network after about 37 (Ryzen 5 5600G with an RTX 4060 Ti). The status on the stream then says "detailed one is getting ready". Only a few shaders are compiled at a time, so that neither Discord nor your game stutters. After the next Discord starts, everything is ready within about 9 seconds.
 
-**How it is built:** `watcher` finds a live video, `manager` holds the GPU and the networks, `overlay` the canvas, `panel` and `controls` the controls on the stream, `network` and `pipeline` upscale, `interpolation/` computes the in-between frames. The networks are trained on game footage compressed the way Discord does it.
+**How it is built:** `watcher` finds a live video, `manager` holds the GPU and the networks, `overlay` the canvas, `panel` and `controls` the controls on the stream, `network` and `pipeline` upscale, `interpolation/` computes the in-between frames. The networks are trained on game footage and on windows full of text, compressed the way Discord does it.
 
 ## Commands
 

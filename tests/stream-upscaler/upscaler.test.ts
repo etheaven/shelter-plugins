@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { DETAILED_SHAPE, LIGHT_SHAPE } from "../../plugins/stream-upscaler/src/network-shapes.ts";
+import { DETAILED_SHAPE, LIGHT_SHAPE, MEDIUM_SHAPE } from "../../plugins/stream-upscaler/src/network-shapes.ts";
 import type { LayerPass } from "../../plugins/stream-upscaler/src/shaders/layer-pass.ts";
 import {
   FIX_GROUPS,
@@ -15,7 +15,11 @@ const load = (name: string, shape: UpscalerShape) => {
   const file = readFileSync(new URL(`../../plugins/stream-upscaler/src/shaders/${name}.bin`, import.meta.url));
   return parseUpscalerWeights(new Float16Array(file.buffer.slice(file.byteOffset, file.byteOffset + file.length)), shape);
 };
-const networks = [load("upscaler-light", LIGHT_SHAPE), load("upscaler-detailed", DETAILED_SHAPE)];
+const networks = [
+  load("upscaler-light", LIGHT_SHAPE),
+  load("upscaler-medium", MEDIUM_SHAPE),
+  load("upscaler-detailed", DETAILED_SHAPE),
+];
 
 /** Shaders by layer, the last layer is split into the colour correction and the memory. */
 const byLayer = (weights: UpscalerWeights, halfPrecision: boolean, constantWeights: boolean): LayerPass[][] => {
@@ -28,9 +32,9 @@ const upTo = (count: number) => Array.from({ length: count }, (_, i) => i);
 test("weights in code: every matrix is there exactly once and the code contains no nonsense", () => {
   for (const weights of networks)
     byLayer(weights, true, true).forEach((passes, i) => {
-      const matrices = passes.flatMap(({ code }) => code.match(/\bM\([^)]*\)/g) ?? []);
+      const matrices = passes.flatMap(({ code }) => code().match(/\bM\([^)]*\)/g) ?? []);
       assert.equal(matrices.length * 16, weights.layers[i].kernels.length);
-      assert.ok(passes.every(({ code, uniform }) => uniform === null && !/undefined|NaN|Infinity/.test(code)));
+      assert.ok(passes.every(({ code, uniform }) => uniform === null && !/undefined|NaN|Infinity/.test(code())));
     });
 });
 
@@ -41,7 +45,7 @@ test("weights in a uniform: all are passed, each is used and they fit into the g
         const sent = passes.flatMap(({ uniform }) => [...uniform!]).sort();
         assert.deepEqual(sent, [...Float32Array.from(weights.layers[i].kernels)].sort());
         for (const { code, uniform } of passes) {
-          assert.equal(new Set(code.match(/weights\[\d+\]/g)).size, uniform!.length / 16);
+          assert.equal(new Set(code().match(/weights\[\d+\]/g)).size, uniform!.length / 16);
           assert.ok(uniform!.length * (half ? 2 : 4) <= 65536);
         }
       });
@@ -60,7 +64,7 @@ test("shaders write every texture layer exactly once and at most four at a time"
 test("only the last middle layer adds the output of the first layer", () => {
   const { middle } = upscalerPasses(networks[0], { halfPrecision: true, constantWeights: true });
   assert.deepEqual(
-    middle.map((passes) => passes.every(({ code }) => code.includes("var first:"))),
+    middle.map((passes) => passes.every(({ code }) => code().includes("var first:"))),
     middle.map((_, i) => i === middle.length - 1),
   );
 });

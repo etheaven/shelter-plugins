@@ -1,4 +1,5 @@
 import type { Gpu } from "./gpu.ts";
+import type { UpscalerNetwork } from "./network.ts";
 import { UpscalePipeline, type FrameOptions } from "./pipeline.ts";
 
 const MIN_ROUNDS = 3;
@@ -6,7 +7,7 @@ const MIN_ROUNDS = 3;
 const WAKE_UP_MS = 800;
 const SOURCE = { width: 1280, height: 720 };
 const OUTPUT = { width: 1920, height: 1080 };
-const OPTIONS: FrameOptions = { mode: "ai", detail: "high", sharpness: 0.5, split: 0, vivid: 0 };
+const OPTIONS: FrameOptions = { mode: "ai", detail: "light", sharpness: 0.5, split: 0, vivid: 0 };
 /** Start and end in nanoseconds. */
 const TIMES_BYTES = 16;
 
@@ -50,8 +51,8 @@ const measureByWaiting = (device: GPUDevice, render: Render) =>
     return performance.now() - started;
   });
 
-/** Measures how many milliseconds the card needs for one frame with the detailed network, which must be ready by now. */
-export async function measureDetailedNetwork(gpu: Gpu): Promise<number> {
+/** Measures how many milliseconds the card needs for one frame with this network. */
+export async function measureNetwork(gpu: Gpu, network: UpscalerNetwork): Promise<number> {
   const { device, canvasFormat } = gpu;
   const target = device.createTexture({
     size: [OUTPUT.width, OUTPUT.height],
@@ -61,7 +62,8 @@ export async function measureDetailedNetwork(gpu: Gpu): Promise<number> {
   const image = new OffscreenCanvas(SOURCE.width, SOURCE.height);
   image.getContext("2d")!.fillRect(0, 0, SOURCE.width, SOURCE.height);
   const frame = new VideoFrame(image, { timestamp: 0 });
-  const pipeline = new UpscalePipeline(gpu);
+  // The pipeline is offered only the measured network, so it has to use it.
+  const pipeline = new UpscalePipeline({ ...gpu, networks: { light: network, medium: null, detailed: null } });
   const render: Render = (times) => pipeline.render(frame, SOURCE, target, OPTIONS, undefined, times);
   const onGpu = device.features.has("timestamp-query") ? await measureOnGpu(device, render) : Infinity;
   const milliseconds = Number.isFinite(onGpu) ? onGpu : await measureByWaiting(device, render);

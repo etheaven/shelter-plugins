@@ -23,7 +23,8 @@ export interface ShaderTarget {
 
 /** A shader that computes part of the outputs of one layer. */
 export interface LayerPass {
-  code: string;
+  /** Assembles the shader code. All of them at once would freeze the window, so each is assembled only when its turn comes. */
+  code: () => string;
   /** The output texture layers it writes to. */
   outputs: number[];
   /** Matrices for the uniform one after another, or `null` when they are in the code. */
@@ -79,31 +80,40 @@ interface Convolution {
 
 /** One invocation computes one pixel. Summed by kernel points, so that few registers are enough. */
 export function convolutionPass(convolution: Convolution): LayerPass {
-  const { layer, inputs, sums, bindings, read, outputs, sized, target } = convolution;
-  const uniform: number[] = [];
-  const matrix = (index: number) => {
-    const at = index * MATRIX_SIZE;
-    if (target.constantWeights) return `M(${list(layer.kernels, at, MATRIX_SIZE)})`;
-    for (let i = 0; i < MATRIX_SIZE; i++) uniform.push(layer.kernels[at + i]);
-    return `weights[${uniform.length / MATRIX_SIZE - 1}]`;
-  };
+  const uniform = convolution.target.constantWeights ? null : usedMatrices(convolution);
+  return { code: () => convolutionCode(convolution), outputs: convolution.outputs.map(({ index }) => index), uniform };
+}
+
+/** Matrices in the order the shader uses them: by kernel points, then outputs, then inputs. */
+function usedMatrices({ layer: { kernels }, inputs, sums }: Convolution): Float32Array {
+  const starts = TAPS.flatMap((_, tap) =>
+    sums.flatMap((output) => range(inputs).map((input) => ((output * inputs + input) * TAPS.length + tap) * MATRIX_SIZE)),
+  );
+  return Float32Array.from({ length: starts.length * MATRIX_SIZE }, (_, i) => kernels[starts[Math.floor(i / MATRIX_SIZE)] + (i % MATRIX_SIZE)]);
+}
+
+function convolutionCode({ layer, inputs, sums, bindings, read, outputs, sized, target }: Convolution): string {
   const taps = TAPS.map(([x, y], tap) => {
-    const sum = (output: number) =>
+    const matrix = (sum: number, input: number) => {
+      if (!target.constantWeights) return `weights[${(tap * sums.length + sum) * inputs + input}]`;
+      return `M(${list(layer.kernels, ((sums[sum] * inputs + input) * TAPS.length + tap) * MATRIX_SIZE, MATRIX_SIZE)})`;
+    };
+    const total = (sum: number) =>
       range(inputs)
-        .map((input) => `${matrix((output * inputs + input) * TAPS.length + tap)} * v${input}`)
+        .map((input) => `${matrix(sum, input)} * v${input}`)
         .join(" + ");
     return `{
     let q = clamp(p + vec2i(${x}, ${y}), vec2i(0), size - 1);
     ${read}
-    ${sums.map((output, i) => `s${i} += ${sum(output)};`).join("\n    ")}
+    ${sums.map((_, i) => `s${i} += ${total(i)};`).join("\n    ")}
   }`;
   }).join("\n  ");
   const declarations = [
     ...bindings,
     ...outputs.map((_, i) => `var out${i}: texture_storage_2d<rgba16float, write>;`),
-    ...(uniform.length ? [`var<uniform> weights: array<M, ${uniform.length / MATRIX_SIZE}>;`] : []),
+    ...(target.constantWeights ? [] : [`var<uniform> weights: array<M, ${TAPS.length * sums.length * inputs}>;`]),
   ];
-  const code = /* wgsl */ `
+  return /* wgsl */ `
 ${prelude(target.halfPrecision)}
 fn leaky(v: V) -> V { return max(v, v * F(0.1)); }
 fn renew(old: V, gate: V, next: V) -> V {
@@ -119,5 +129,4 @@ ${declarations.map((declaration, i) => `@group(0) @binding(${i}) ${declaration}`
   ${taps}
   ${outputs.map(({ value }, i) => `textureStore(out${i}, p, vec4f(${value}));`).join("\n  ")}
 }`;
-  return { code, outputs: outputs.map(({ index }) => index), uniform: uniform.length ? new Float32Array(uniform) : null };
 }

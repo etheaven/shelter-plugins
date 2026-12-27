@@ -26,6 +26,10 @@ test("a comparison says which side is which, and problems go at the end", () => 
 });
 
 test("the card's time appears next to its name only once it is measured", () => {
-  assert.equal(describeGpu({ name: "nvidia lovelace", milliseconds: null }), "nvidia lovelace");
-  assert.equal(describeGpu({ name: "nvidia lovelace", milliseconds: 9.94 }), "nvidia lovelace (9.9 ms)");
+  const card = (milliseconds: Parameters<typeof describeGpu>[0]["milliseconds"]) => describeGpu({ name: "a card", milliseconds });
+  assert.equal(card({ medium: null, detailed: null }), "a card");
+  assert.equal(card({ medium: null, detailed: 9.94 }), "a card (9.9 ms)");
+  assert.equal(card({ medium: null, detailed: 32.8 }), "a card (32.8 ms)");
+  assert.equal(card({ medium: 12.9, detailed: 32.8 }), "a card (12.9 ms)");
+  assert.equal(card({ medium: null, detailed: Infinity }), "a card");
 });

@@ -191,7 +191,7 @@ export const settings = () => (
         label="Method"
         value={store.mode}
         onChange={(value) => (store.mode = value as Mode)}
-        note="The neural network is trained on games and small text. FSR is weaker but saves battery."
+        note="The neural network is trained on games, windows and small text. FSR is weaker but saves battery."
       >
         <SelectOption value="ai">Neural network</SelectOption>
         <SelectOption value="fsr">AMD FSR 1.0</SelectOption>

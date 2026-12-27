@@ -1,10 +1,12 @@
 import { formatSize } from "./geometry.ts";
-import type { Gpu } from "./gpu.ts";
+import { bestNetwork, type Gpu } from "./gpu.ts";
 import type { FrameReport } from "./overlay.ts";
 
-/** The card and the time the detailed network takes per frame, for example "nvidia lovelace (9.9 ms)". */
-export const describeGpu = ({ name, milliseconds }: Pick<Gpu, "name" | "milliseconds">) =>
-  milliseconds !== null && Number.isFinite(milliseconds) ? `${name} (${milliseconds.toFixed(1)} ms)` : name;
+/** The card and the time per frame with the best network it keeps up with, for example "nvidia lovelace (9.9 ms)". */
+export function describeGpu({ name, milliseconds }: Pick<Gpu, "name" | "milliseconds">): string {
+  const time = milliseconds[bestNetwork(milliseconds) ?? "detailed"];
+  return time !== null && Number.isFinite(time) ? `${name} (${time.toFixed(1)} ms)` : name;
+}
 
 /** Human-readable status, for example "nvidia lovelace · detailed network · 1280×720 → 1920×1080 · 30 → 60 fps". */
 export function describeReport(report: FrameReport): string {

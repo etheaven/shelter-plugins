@@ -5,6 +5,12 @@ import type { UpscalerWeights } from "./shaders/upscaler.ts";
 
 export const WORK_FORMAT: GPUTextureFormat = "rgba16float";
 
+/** Networks that draw better than the light one but not every card keeps up with them. */
+export type BetterNetwork = "medium" | "detailed";
+
+/** Milliseconds per frame. `null` until measured, infinity if the network could not be prepared. */
+export type Milliseconds = Record<BetterNetwork, number | null>;
+
 export interface Programs {
   copyVideo: GPURenderPipeline;
   combine: GPURenderPipeline;
@@ -21,18 +27,31 @@ export interface Gpu {
   canvasFormat: GPUTextureFormat;
   sampler: GPUSampler;
   programs: Programs;
-  /** The light network is always there, the detailed one only once it is ready. */
-  networks: { light: UpscalerNetwork; detailed: UpscalerNetwork | null };
-  /** Milliseconds per frame with the detailed network. `null` until measured, infinity if it could not be prepared. */
-  milliseconds: number | null;
+  /** The light network is always there, a better one only once it is ready. */
+  networks: { light: UpscalerNetwork } & Record<BetterNetwork, UpscalerNetwork | null>;
+  milliseconds: Milliseconds;
+  /** The better network that is being compiled and measured right now. */
+  preparing: BetterNetwork | null;
 }
 
 /** At 30 frames per second this leaves half the time for the in-between frames and for Discord itself. */
 const MAX_MILLISECONDS = 17;
 
-/** Whether this card can run the detailed network in real time. */
-export const keepsUp = ({ milliseconds }: Pick<Gpu, "milliseconds">) =>
-  milliseconds !== null && milliseconds <= MAX_MILLISECONDS;
+/** Whether a card with this time per frame can run the network in real time. */
+export const keepsUp = (milliseconds: number | null) => milliseconds !== null && milliseconds <= MAX_MILLISECONDS;
+
+/**
+ * Apple chips compile the detailed network slowly and only the fastest ones keep up with it, so the medium one comes first there.
+ * Other cards usually keep up with the detailed one and the medium one is only their fallback.
+ */
+export const preparationOrder = (vendor: string): BetterNetwork[] =>
+  vendor === "apple" ? ["medium", "detailed"] : ["detailed", "medium"];
+
+/** The best network the card can run in real time, `null` for the light one. */
+export function bestNetwork({ medium, detailed }: Milliseconds): BetterNetwork | null {
+  if (keepsUp(detailed)) return "detailed";
+  return keepsUp(medium) ? "medium" : null;
+}
 
 /** Half precision computes faster, timestamps are needed to measure the card. */
 const USEFUL_FEATURES: GPUFeatureName[] = ["shader-f16", "timestamp-query"];
@@ -82,7 +101,8 @@ export async function openGpu(lightWeights: UpscalerWeights): Promise<Gpu> {
     canvasFormat,
     sampler: device.createSampler({ magFilter: "linear", minFilter: "linear" }),
     programs,
-    networks: { light, detailed: null },
-    milliseconds: null,
+    networks: { light, medium: null, detailed: null },
+    milliseconds: { medium: null, detailed: null },
+    preparing: null,
   };
 }

@@ -1,9 +1,9 @@
 import { sameSize, type Size } from "./geometry.ts";
-import { keepsUp, WORK_FORMAT, type Gpu } from "./gpu.ts";
+import { bestNetwork, WORK_FORMAT, type BetterNetwork, type Gpu } from "./gpu.ts";
 import { connectNetwork, type Bind, type CreateTexture, type NetworkRun, type UpscalerNetwork } from "./network.ts";
 
 export type Mode = "ai" | "fsr";
-/** Which network to use: by the card's speed, always the detailed one, or always the light one. */
+/** Which network to use: the best one the card keeps up with, always the detailed one, or always the light one. */
 export type Detail = "auto" | "high" | "light";
 
 export interface FrameOptions {
@@ -38,19 +38,20 @@ interface Chain {
   sizeBuffer: GPUBuffer;
 }
 
-type NetworkChoice = Pick<Gpu, "networks" | "milliseconds">;
+type NetworkChoice = Pick<Gpu, "networks" | "milliseconds" | "preparing">;
 
-function pickNetwork(gpu: NetworkChoice, detail: Detail): UpscalerNetwork {
-  const wanted = detail === "high" || (detail === "auto" && keepsUp(gpu));
-  return (wanted && gpu.networks.detailed) || gpu.networks.light;
+function pickNetwork({ networks, milliseconds }: NetworkChoice, detail: Detail): "light" | BetterNetwork {
+  if (detail === "light") return "light";
+  const wanted = detail === "high" && networks.detailed ? "detailed" : bestNetwork(milliseconds);
+  return wanted && networks[wanted] ? wanted : "light";
 }
 
 /** What these settings upscale with. */
 export function methodName(gpu: NetworkChoice, { mode, detail }: Pick<FrameOptions, "mode" | "detail">): string {
   if (mode === "fsr") return "FSR";
-  if (pickNetwork(gpu, detail) === gpu.networks.detailed) return "detailed network";
-  const isPreparing = detail !== "light" && gpu.milliseconds === null;
-  return isPreparing ? "light network, detailed one is getting ready" : "light network";
+  const used = pickNetwork(gpu, detail);
+  const isWaiting = detail !== "light" && gpu.preparing && gpu.preparing !== used;
+  return isWaiting ? `${used} network, ${gpu.preparing} one is getting ready` : `${used} network`;
 }
 
 const WORKGROUP = 8;
@@ -72,8 +73,9 @@ export class UpscalePipeline {
     });
   }
 
-  usesDetailedNetwork({ mode, detail }: FrameOptions): boolean {
-    return mode === "ai" && pickNetwork(this.gpu, detail) === this.gpu.networks.detailed;
+  /** Whether the card would get some relief from switching to the light network. */
+  usesBetterNetwork({ mode, detail }: FrameOptions): boolean {
+    return mode === "ai" && pickNetwork(this.gpu, detail) !== "light";
   }
 
   method(options: FrameOptions): string {
@@ -94,7 +96,8 @@ export class UpscalePipeline {
   ) {
     const { device, programs } = this.gpu;
     const output = { width: target.width, height: target.height };
-    const chain = this.prepare(source, output, options.mode === "ai" ? pickNetwork(this.gpu, options.detail) : null);
+    const network = options.mode === "ai" ? this.gpu.networks[pickNetwork(this.gpu, options.detail)] : null;
+    const chain = this.prepare(source, output, network);
     device.queue.writeBuffer(
       this.settings,
       0,

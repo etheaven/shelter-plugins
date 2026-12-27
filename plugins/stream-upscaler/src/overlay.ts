@@ -151,7 +151,7 @@ export class StreamOverlay {
     const { output, enlarge } = plan;
     const settings = this.adjust(active, enlarge, now);
     const skip = this.inFlight >= MAX_FRAMES_IN_FLIGHT;
-    if (!this.smooth && this.pipeline.usesDetailedNetwork(settings)) this.networkPolicy.record(skip, now);
+    if (!this.smooth && this.pipeline.usesBetterNetwork(settings)) this.networkPolicy.record(skip, now);
     if (skip) {
       this.skipped++;
       return;
