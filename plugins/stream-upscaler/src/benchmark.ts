@@ -2,18 +2,18 @@ import type { Gpu } from "./gpu.ts";
 import { UpscalePipeline, type FrameOptions } from "./pipeline.ts";
 
 const MIN_ROUNDS = 3;
-/** Karta sa z úsporného režimu prebúdza postupne, tak dlho jej treba dávať prácu. */
+/** The card wakes from its power-saving state gradually, this is how long it has to be kept busy. */
 const WAKE_UP_MS = 800;
 const SOURCE = { width: 1280, height: 720 };
 const OUTPUT = { width: 1920, height: 1080 };
 const OPTIONS: FrameOptions = { mode: "ai", detail: "high", sharpness: 0.5, split: 0, vivid: 0 };
-/** Začiatok a koniec v nanosekundách. */
+/** Start and end in nanoseconds. */
 const TIMES_BYTES = 16;
 
-/** Vykreslí skúšobnú snímku. Do `times` karta zapíše jej začiatok a koniec. */
+/** Renders a test frame. The card writes its start and end into `times`. */
 type Render = (times?: GPUQuerySet) => void;
 
-/** Čas najrýchlejšieho kola. Prvé bývajú aj niekoľkokrát pomalšie, lebo karta ešte nemá plný takt. */
+/** Time of the fastest round. The first ones can be several times slower, before the card reaches full clock speed. */
 export async function fastestRound(run: () => Promise<number>, now = () => performance.now()): Promise<number> {
   const started = now();
   let best = Infinity;
@@ -21,7 +21,7 @@ export async function fastestRound(run: () => Promise<number>, now = () => perfo
   return best;
 }
 
-/** Hodiny na karte. Práca, ktorú popri skúške robí sledovaný stream, sa do nich neráta. */
+/** A clock on the card itself. Work done meanwhile by the stream being watched is not counted. */
 async function measureOnGpu(device: GPUDevice, render: Render): Promise<number> {
   const times = device.createQuerySet({ type: "timestamp", count: 2 });
   const resolved = device.createBuffer({ size: TIMES_BYTES, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
@@ -41,7 +41,7 @@ async function measureOnGpu(device: GPUDevice, render: Render): Promise<number> 
   return milliseconds;
 }
 
-/** Na karte bez vlastných hodín ostáva čakať, kým je snímka hotová. */
+/** On a card without its own clock, all we can do is wait until the frame is finished. */
 const measureByWaiting = (device: GPUDevice, render: Render) =>
   fastestRound(async () => {
     const started = performance.now();
@@ -50,7 +50,7 @@ const measureByWaiting = (device: GPUDevice, render: Render) =>
     return performance.now() - started;
   });
 
-/** Zmeria, koľko milisekúnd trvá karte jedna snímka podrobnou sieťou. Sieť už musí byť pripravená. */
+/** Measures how many milliseconds the card needs for one frame with the detailed network, which must be ready by now. */
 export async function measureDetailedNetwork(gpu: Gpu): Promise<number> {
   const { device, canvasFormat } = gpu;
   const target = device.createTexture({

@@ -1,8 +1,8 @@
-/** Udalosti videa nebublajú, ale vo fáze zachytávania cez dokument prejdú. */
+/** Video events do not bubble, but they do pass through the document in the capture phase. */
 const VIDEO_EVENTS = ["loadedmetadata", "playing", "resize"] as const;
 const CAPTURE = { capture: true };
 
-/** Živý prenos má ako zdroj MediaStream, bežné videá v správach majú URL. */
+/** A live stream has a MediaStream as its source, ordinary videos in messages have a URL. */
 export function isLiveVideo(node: unknown): node is HTMLVideoElement {
   const video = node as Partial<HTMLVideoElement> | null;
   if (video?.nodeName !== "VIDEO") return false;
@@ -10,7 +10,7 @@ export function isLiveVideo(node: unknown): node is HTMLVideoElement {
   return typeof stream?.getVideoTracks === "function" && stream.getVideoTracks().length > 0;
 }
 
-/** Zavolá `onVideo` pre každé živé video v dokumente, aj opakovane. Vráti funkciu na zastavenie. */
+/** Calls `onVideo` for every live video in the document, possibly repeatedly. Returns a function that stops it. */
 export function watchLiveVideos(target: Document, onVideo: (video: HTMLVideoElement) => void): () => void {
   const check = (node: unknown) => {
     if (isLiveVideo(node)) onVideo(node);
@@ -30,7 +30,7 @@ export interface PopoutWindows {
   removeChangeListener(listener: () => void): void;
 }
 
-/** Spustí `attach` pre hlavné okno aj pre každé vyskakovacie okno, ktoré Discord otvorí. */
+/** Runs `attach` for the main window and for every popout window Discord opens. */
 export function watchDocuments(
   main: Document,
   popouts: PopoutWindows | undefined,

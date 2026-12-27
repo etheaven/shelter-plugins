@@ -3,7 +3,7 @@ import { For, Show } from "solid-js";
 
 declare module "solid-js" {
   namespace JSX {
-    // Bežné onClick chytá Solid až na dokumente, kam sa kliknutia z ovládania zámerne nedostanú.
+    // Solid handles a plain onClick on the document, which clicks on the controls deliberately never reach.
     interface CustomEvents {
       click: MouseEvent;
       mousedown: MouseEvent;
@@ -56,17 +56,17 @@ const buttonStyle = (active: boolean): JSX.CSSProperties => ({
 });
 
 const SLIDERS = [
-  { key: "sharpness", label: "Ostrosť" },
-  { key: "vivid", label: "Kontrast a farby" },
+  { key: "sharpness", label: "Sharpness" },
+  { key: "vivid", label: "Contrast and colour" },
 ] as const;
 
-/** Tlačidlá a posuvníky priamo nad streamom, aby bolo každú zmenu hneď vidno. */
+/** Buttons and sliders right on top of the stream, so every change is visible at once. */
 export function StreamControls(props: ControlsProps) {
   const toggleCompare = () => {
     props.settings.compare = !props.settings.compare;
     if (props.settings.compare) props.settings.enabled = true;
   };
-  // Bez toho by tlačidlo ostalo označené a medzerník by ho pri hre stláčal znova.
+  // Otherwise the button would keep focus and the space bar would press it again during a game.
   const keepFocus = (event: MouseEvent) => event.preventDefault();
 
   return (
@@ -79,7 +79,7 @@ export function StreamControls(props: ControlsProps) {
             on:mousedown={keepFocus}
             on:click={() => (props.settings.enabled = !props.settings.enabled)}
           >
-            Upscaling: {props.settings.enabled ? "zapnutý" : "vypnutý"}
+            Upscaling: {props.settings.enabled ? "on" : "off"}
           </button>
           <button
             type="button"
@@ -87,10 +87,10 @@ export function StreamControls(props: ControlsProps) {
             on:mousedown={keepFocus}
             on:click={toggleCompare}
           >
-            Porovnať
+            Compare
           </button>
           <button type="button" style={buttonStyle(false)} on:mousedown={keepFocus} on:click={props.onFullscreen}>
-            Celá obrazovka
+            Full screen
           </button>
           <For each={SLIDERS}>
             {({ key, label }) => (
@@ -106,7 +106,7 @@ export function StreamControls(props: ControlsProps) {
                   on:input={(event) => (props.settings[key] = event.currentTarget.valueAsNumber)}
                   on:change={(event) => event.currentTarget.blur()}
                 />
-                <span style={VALUE}>{props.settings[key]} %</span>
+                <span style={VALUE}>{props.settings[key]}%</span>
               </label>
             )}
           </For>

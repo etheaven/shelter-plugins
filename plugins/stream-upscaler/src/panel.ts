@@ -1,5 +1,5 @@
 export interface PanelContent {
-  /** Rozbalené ovládanie, alebo len riadok so stavom. */
+  /** The full controls, or just the status line. */
   expand(expanded: boolean): void;
   status(text: string): void;
   dispose(): void;
@@ -11,17 +11,17 @@ const INTRO_MS = 8000;
 const IDLE_MS = 2500;
 const REFRESH_MS = 500;
 const MOVE_GAP_MS = 100;
-/** Na webkameru ani malý náhľad sa ovládanie nezmestí. */
+/** The controls do not fit on a webcam or a small preview. */
 const MIN_WIDTH = 480;
 const TOP_GAP = 12;
-/** Kliknutie na ovládanie nesmie prejsť na Discord pod ním. */
+/** A click on the controls must not reach Discord underneath. */
 const SWALLOWED = [
   "click", "dblclick", "contextmenu", "pointerdown", "pointerup", "mousedown", "mouseup", "wheel", "keydown", "keyup",
 ];
 
 /**
- * Drží ovládanie hore v strede videa. Po štarte streamu ukáže stav, pri pohybe myšou aj tlačidlá.
- * V nastaveniach pluginu by to nešlo, lebo pri nich Discord stream skryje.
+ * Keeps the controls at the top centre of the video. Shows the status when a stream starts, and the buttons when the mouse moves.
+ * This would not work in the plugin settings, because Discord hides the stream while they are open.
  */
 export class StreamPanel {
   private readonly video: HTMLVideoElement;
@@ -51,7 +51,7 @@ export class StreamPanel {
     this.target.addEventListener("pointermove", this.handleMove, { capture: true, passive: true });
   }
 
-  /** Na chvíľu ukáže stav, napríklad po štarte streamu alebo po skratke. */
+  /** Briefly shows the status, for example after a stream starts or after a shortcut. */
   flash() {
     this.show(INTRO_MS);
   }
@@ -81,7 +81,7 @@ export class StreamPanel {
   };
 
   private isOverVideo({ clientX, clientY, target }: PointerEvent) {
-    // Otvorené okno alebo ponuka Discordu leží nad streamom, tam ovládanie zavadzia.
+    // An open Discord dialog or menu lies over the stream, the controls would be in the way.
     if ((target as Element | null)?.closest?.('[role="dialog"], [role="menu"]')) return false;
     const { left, right, top, bottom } = this.video.getBoundingClientRect();
     return clientX >= left && clientX <= right && clientY >= top && clientY <= bottom;
@@ -107,7 +107,7 @@ export class StreamPanel {
 
   private place() {
     const { left, top, width } = this.video.getBoundingClientRect();
-    // Na celej obrazovke vidno len to, čo je vnútri zväčšeného prvku.
+    // In full screen only the contents of the full-screen element are visible.
     const parent = this.target.fullscreenElement ?? this.target.body;
     if (this.host.parentNode !== parent) parent.append(this.host);
     Object.assign(this.host.style, {

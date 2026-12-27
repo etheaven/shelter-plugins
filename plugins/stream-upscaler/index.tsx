@@ -29,8 +29,8 @@ const {
 } = shelter;
 
 const NAME = "Stream Upscaler";
-const GPU_HELP = "Zapni v nastaveniach Discordu (v Legcorde Settings → Advanced) hardvérovú akceleráciu a reštartuj ho.";
-const PANEL_HELP = "Ovládanie je priamo na streame, stačí nad ním pohnúť myšou.";
+const GPU_HELP = "Turn on hardware acceleration in Discord settings (in Legcord: Settings → Advanced) and restart it.";
+const PANEL_HELP = "The controls are on the stream itself, just move the mouse over it.";
 const REPORT_INTERVAL_MS = 500;
 const DEFAULTS: Settings = {
   enabled: true,
@@ -65,8 +65,8 @@ function readOptions(): OverlayOptions | null {
 }
 
 /**
- * Kópia nastavení pre vykresľovanie. Každé čítanie `store` mimo Solidu založí odber,
- * ktorý sa nezruší, takže čítať ho pri každej snímke by postupne zaplnilo pamäť.
+ * A copy of the settings for rendering. Every read of `store` outside Solid creates a subscription
+ * that is never removed, so reading it on every frame would slowly fill up the memory.
  */
 const mirrorOptions = () =>
   createRoot((dispose) => {
@@ -76,7 +76,7 @@ const mirrorOptions = () =>
 
 const mountPanel: MountPanel = (host, toggleFullscreen) => {
   const [expanded, setExpanded] = createSignal(false);
-  const [status, setStatus] = createSignal("Pripravujem upscaling…");
+  const [status, setStatus] = createSignal("Getting ready…");
   const dispose = render(
     () => (
       <StreamControls settings={store} expanded={expanded()} status={status()} onFullscreen={toggleFullscreen} />
@@ -94,8 +94,8 @@ function handleReport(report: FrameReport) {
 }
 
 function handleError(error: unknown) {
-  const message = error instanceof GpuUnavailableError ? `GPU nie je dostupná. ${GPU_HELP}` : String(error);
-  // Tá istá chyba sa môže opakovať pri každej snímke, stačí ju ohlásiť raz.
+  const message = error instanceof GpuUnavailableError ? `The GPU is not available. ${GPU_HELP}` : String(error);
+  // The same error can repeat on every frame, reporting it once is enough.
   if (message === problem()) return;
   log(["[stream-upscaler]", error], "error");
   setProblem(message);
@@ -110,11 +110,11 @@ function notify(content: string) {
 const handleKey = createShortcuts({
   KeyU: () => {
     store.enabled = !store.enabled;
-    notify(store.enabled ? "Zapnutý" : "Vypnutý");
+    notify(store.enabled ? "On" : "Off");
   },
   KeyP: () => {
     store.compare = !store.compare;
-    notify(store.compare ? "Vľavo pôvodný obraz, vpravo upscalovaný" : "Porovnanie vypnuté");
+    notify(store.compare ? "Left: original, right: upscaled" : "Comparison off");
   },
 });
 
@@ -122,10 +122,10 @@ function stopOtherCopies() {
   const copies = otherCopies(plugin.id, Object.keys(plugins.loadedPlugins()), plugins.installedPlugins());
   if (!copies.length) return;
   copies.forEach((copy) => plugins.stopPlugin(copy));
-  showToast({ title: NAME, content: "Vypol som starú kópiu pluginu, v Shelteri ju môžeš zmazať.", duration: 6000 });
+  showToast({ title: NAME, content: "Turned off an old copy of this plugin. You can delete it in Shelter.", duration: 6000 });
 }
 
-/** Kópia nahratá zo súboru alebo s vypnutou aktualizáciou sa nemení. */
+/** A copy loaded from a file, or one with updates turned off, is left alone. */
 async function updateSelf() {
   const { local, update } = plugins.installedPlugins()[plugin.id];
   if (!local && update) await plugins.updatePlugin(plugin.id);
@@ -177,55 +177,55 @@ export function onUnload() {
 
 const statusText = () => {
   if (problem()) return problem();
-  return `${lastSeen() ? `Naposledy: ${lastSeen()}.` : "Zatiaľ som žiadny stream nespracoval."} ${PANEL_HELP}`;
+  return `${lastSeen() ? `Last stream: ${lastSeen()}.` : "No stream processed yet."} ${PANEL_HELP}`;
 };
 
 export const settings = () => (
   <>
     <Text>{statusText()}</Text>
-    <SwitchItem checked={store.enabled} onChange={(value) => (store.enabled = value)} note="Skratka: Ctrl + Alt + U">
-      Upscalovať streamy
+    <SwitchItem checked={store.enabled} onChange={(value) => (store.enabled = value)} note="Shortcut: Ctrl + Alt + U">
+      Upscale streams
     </SwitchItem>
     <Show when={store.enabled}>
       <SelectItem
-        label="Metóda"
+        label="Method"
         value={store.mode}
         onChange={(value) => (store.mode = value as Mode)}
-        note="Neurónová sieť je učená na hrách a drobnom texte. FSR je slabší, ale šetrí batériu."
+        note="The neural network is trained on games and small text. FSR is weaker but saves battery."
       >
-        <SelectOption value="ai">Neurónová sieť</SelectOption>
+        <SelectOption value="ai">Neural network</SelectOption>
         <SelectOption value="fsr">AMD FSR 1.0</SelectOption>
       </SelectItem>
       <SelectItem
-        label="Kvalita siete"
+        label="Network quality"
         value={store.detail}
         onChange={(value) => (store.detail = value as Detail)}
-        note="Automaticky zmeria grafickú kartu a vyberie najlepšiu sieť, ktorú stíha."
+        note="Automatic measures your graphics card and picks the best network it can keep up with."
       >
-        <SelectOption value="auto">Automaticky</SelectOption>
-        <SelectOption value="high">Podrobná: najčitateľnejší text</SelectOption>
-        <SelectOption value="light">Ľahká</SelectOption>
+        <SelectOption value="auto">Automatic</SelectOption>
+        <SelectOption value="high">Detailed: most readable text</SelectOption>
+        <SelectOption value="light">Light</SelectOption>
       </SelectItem>
       <SelectItem
-        label="Plynulosť (medzisnímky)"
+        label="Smoothness (frame interpolation)"
         value={store.smooth}
         onChange={(value) => (store.smooth = value as SmoothMode)}
-        note="Dopočíta snímky medzi tie, ktoré prišli. Obraz sa oneskorí asi o 30 ms."
+        note="Adds computed frames between the received ones. Delays the picture by about 30 ms."
       >
-        <SelectOption value="auto">Automaticky: z 30 na 60 fps</SelectOption>
-        <SelectOption value="max">Maximum: vždy dvojnásobok, ak ho displej ukáže</SelectOption>
-        <SelectOption value="off">Vypnuté</SelectOption>
+        <SelectOption value="auto">Automatic: 30 to 60 fps</SelectOption>
+        <SelectOption value="max">Maximum: always double, if your display can show it</SelectOption>
+        <SelectOption value="off">Off</SelectOption>
       </SelectItem>
-      <Header tag={HeaderTags.HeadingSM}>Doostrenie: {store.sharpness} %</Header>
+      <Header tag={HeaderTags.HeadingSM}>Sharpness: {store.sharpness}%</Header>
       <Slider min={0} max={100} step={5} value={store.sharpness} onInput={(value) => (store.sharpness = value)} />
-      <Header tag={HeaderTags.HeadingSM}>Kontrast a farby: {store.vivid} %</Header>
+      <Header tag={HeaderTags.HeadingSM}>Contrast and colour: {store.vivid}%</Header>
       <Slider min={0} max={100} step={5} value={store.vivid} onInput={(value) => (store.vivid = value)} />
       <SwitchItem
         checked={store.compare}
         onChange={(value) => (store.compare = value)}
-        note="Ľavá polovica ostane pôvodná, pravá je upscalovaná. Skratka: Ctrl + Alt + P"
+        note="The left half stays original, the right half is upscaled. Shortcut: Ctrl + Alt + P"
       >
-        Porovnanie pred a po
+        Before and after
       </SwitchItem>
     </Show>
   </>

@@ -1,4 +1,4 @@
-/** Váhy majú vyše osem megabajtov. `Uint8Array.from` s funkciou by s nimi okno zastavil na tretinu sekundy. */
+/** The weights are over eight megabytes. `Uint8Array.from` with a function would freeze the window for a third of a second. */
 export function decodeBase64(text: string): ArrayBuffer {
   const letters = atob(text);
   const bytes = new Uint8Array(letters.length);

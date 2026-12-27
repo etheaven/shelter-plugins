@@ -1,4 +1,4 @@
-/** Trojuholník cez celé plátno, spoločný pre všetky vykresľovacie prechody. */
+/** A triangle over the whole canvas, shared by all render passes. */
 export const FULLSCREEN_VERTEX = /* wgsl */ `
 @vertex fn vertexMain(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   let corners = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
@@ -6,8 +6,8 @@ export const FULLSCREEN_VERTEX = /* wgsl */ `
 }`;
 
 /**
- * Načítanie pixelu so zopakovaním okraja. Štvrtý kanál hovorí, nakoľko sa má miesto doostrovať:
- * 1 všade okrem textu, ktorý už ostrý nakreslila sieť.
+ * Loads a pixel, repeating the edge. The fourth channel says how much the spot should be sharpened:
+ * 1 everywhere except text, which the network has already drawn sharp.
  */
 export const LOAD_CLAMPED = /* wgsl */ `
 fn loadAll(image: texture_2d<f32>, p: vec2i) -> vec4f {
@@ -16,7 +16,7 @@ fn loadAll(image: texture_2d<f32>, p: vec2i) -> vec4f {
 fn loadClamped(image: texture_2d<f32>, p: vec2i) -> vec3f { return loadAll(image, p).rgb; }
 fn luma(c: vec3f) -> f32 { return 0.5 * c.r + c.g + 0.5 * c.b; }`;
 
-/** Spoločné typy výpočtových shaderov. Polovičná presnosť je na väčšine kariet rýchlejšia. */
+/** Shared types of the compute shaders. Half precision is faster on most cards. */
 export const prelude = (halfPrecision: boolean) => {
   const scalar = halfPrecision ? "f16" : "f32";
   return `${halfPrecision ? "enable f16;" : ""}

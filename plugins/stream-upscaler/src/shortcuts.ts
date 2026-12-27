@@ -1,7 +1,7 @@
 /**
- * Skratky Ctrl + Alt + kláves. Ak má rozloženie na tejto kombinácii vlastný znak, Chromium vo Windowse
- * ohlási AltGraph a Ctrl ani Alt už nevidno. Na slovenskej klávesnici je to napríklad P (apostrof).
- * Podľa ľavého Altu sa pozná, že išlo o skratku, a pravý AltGr tak ďalej píše znaky.
+ * Ctrl + Alt + key shortcuts. If the keyboard layout has its own character on that combination, Chromium on Windows
+ * reports AltGraph and hides both Ctrl and Alt. On a Slovak keyboard this happens with P (an apostrophe), for example.
+ * The left Alt reveals that it was a shortcut, so the right AltGr keeps typing characters.
  */
 export function createShortcuts(actions: Readonly<Record<string, () => void>>): (event: KeyboardEvent) => void {
   let lastAlt = "";

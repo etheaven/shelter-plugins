@@ -1,4 +1,4 @@
-/** Roztiahne video na celý jeho rámček bez ohľadu na rozmery, ktoré mu dal Discord. */
+/** Stretches the video over its whole frame, whatever size Discord gave it. */
 const FILL: Readonly<Record<string, string>> = {
   position: "absolute",
   inset: "0",
@@ -11,8 +11,8 @@ const FILL: Readonly<Record<string, string>> = {
 };
 
 /**
- * Stream cez celý monitor. Discord aj na celej obrazovke nechá pod streamom lištu s účastníkmi, takže na 1080p
- * monitore má obraz len asi 1400×790. Na celú obrazovku preto ide priamo rámček videa aj s plátnom pluginu.
+ * The stream across the whole monitor. Even in full screen, Discord keeps the participant bar under the stream, so on
+ * a 1080p monitor the picture is only about 1400×790. So the video frame itself goes full screen, with the plugin's canvas.
  */
 export class Fullscreen {
   private readonly video: HTMLVideoElement;
@@ -26,7 +26,7 @@ export class Fullscreen {
     this.target.addEventListener("fullscreenchange", this.handleChange);
   }
 
-  /** Treba volať priamo z kliknutia, inak to prehliadač nedovolí. */
+  /** Must be called directly from a click, otherwise the browser refuses. */
   async toggle() {
     if (this.frame) await this.target.exitFullscreen();
     else await this.video.parentElement?.requestFullscreen();
@@ -36,7 +36,7 @@ export class Fullscreen {
     this.target.removeEventListener("fullscreenchange", this.handleChange);
     if (!this.frame) return;
     this.restore();
-    if (this.target.fullscreenElement) this.target.exitFullscreen().catch(() => {}); // okno sa už zatvára
+    if (this.target.fullscreenElement) this.target.exitFullscreen().catch(() => {}); // the window is already closing
   }
 
   private readonly handleChange = () => {

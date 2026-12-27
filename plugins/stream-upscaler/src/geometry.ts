@@ -9,20 +9,20 @@ export interface Corner {
 }
 
 export interface Plan {
-  /** Rozlíšenie, v ktorom treba snímku vykresliť, aby sedela na pixely displeja. */
+  /** The resolution to render the frame at, so that it lines up with the display's pixels. */
   output: Size;
-  /** `false` znamená, že je zdroj na toto okno dosť podrobný a stačí ho doostriť. */
+  /** `false` means the source is detailed enough for this window and only needs sharpening. */
   enlarge: boolean;
 }
 
-/** Pod týmto zväčšením nemá sieť pri veľkom zdroji viditeľný prínos. */
+/** Below this scale the network brings no visible benefit for a large source. */
 const MIN_ENLARGE = 1.1;
-/** Zdroj do 720p sa oplatí vyčistiť sieťou aj bez zväčšenia, v okne na 1080p monitore je takmer v pôvodnej veľkosti. */
+/** A source up to 720p is worth cleaning up even without upscaling, in a window on a 1080p monitor it is almost at its original size. */
 const MIN_ENLARGE_SMALL_SOURCE = 0.75;
-/** V menšom okne by úpravu nebolo vidno. */
+/** In a smaller window the difference would not be visible. */
 const MIN_SCALE = 0.5;
 const SMALL_SOURCE_PIXELS = 1280 * 800;
-/** WebRTC posiela na začiatku maličké snímky, tie preskočíme. */
+/** WebRTC sends tiny frames at the start, we skip those. */
 const MIN_SOURCE_SIDE = 64;
 const MAX_OUTPUT_WIDTH = 3840;
 const MAX_OUTPUT_HEIGHT = 2160;
@@ -36,7 +36,7 @@ function contentScale(source: Size, box: Size, objectFit: string): number {
   return objectFit === "cover" ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
 }
 
-/** Rozhodne, ako snímku vykresliť. `null` znamená, že je video príliš malé a spracovanie nemá zmysel. */
+/** Decides how to render the frame. `null` means the video is too small to be worth processing. */
 export function planOutput(source: Size, box: Size, pixelRatio: number, objectFit: string): Plan | null {
   if (Math.min(source.width, source.height) < MIN_SOURCE_SIDE) return null;
 
@@ -51,8 +51,8 @@ export function planOutput(source: Size, box: Size, pixelRatio: number, objectFi
 }
 
 /**
- * Ľavý horný roh obrazu v strede videa, v súradniciach okna. Vychádza na celý pixel displeja,
- * inak by prehliadač hotový obraz ešte raz prevzorkoval a rozmazal text.
+ * Top left corner of the picture centred in the video, in window coordinates. Lands on a whole display pixel,
+ * otherwise the browser would resample the finished picture once more and blur the text.
  */
 export function centeredCorner(output: Size, box: Size & Corner, pixelRatio: number): Corner {
   const snap = (start: number, length: number, pixels: number) =>

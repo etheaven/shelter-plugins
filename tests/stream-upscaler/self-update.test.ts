@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { updateWhenIdle } from "../../plugins/stream-upscaler/src/self-update.ts";
 
-test("aktualizuje sa len vtedy, keď sa nič nepozerá, a po zastavení mlčí", async () => {
+test("updates only when nothing is being watched, and stays quiet once stopped", async () => {
   mock.timers.enable({ apis: ["setInterval"] });
   let idle = false;
   let updates = 0;
   const errors: unknown[] = [];
   const update = async () => {
     updates++;
-    if (updates === 2) throw new Error("bez internetu");
+    if (updates === 2) throw new Error("no internet");
   };
   const stop = updateWhenIdle({ isIdle: () => idle, update, onError: (error) => errors.push(error) });
   const halfHour = 30 * 60_000;

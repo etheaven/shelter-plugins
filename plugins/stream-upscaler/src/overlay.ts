@@ -15,28 +15,28 @@ export interface OverlayOptions extends FrameOptions {
 }
 
 export interface FrameReport {
-  /** Karta, na ktorej plugin počíta. */
+  /** The card the plugin computes on. */
   gpu: string;
-  /** Čím plugin obraz upravuje. */
+  /** What the plugin is processing the picture with. */
   method: string;
   source: Size;
   output: Size;
   sourceRate: number;
   shownRate: number;
-  /** Snímky vynechané, lebo GPU nestíhala. */
+  /** Frames skipped because the GPU could not keep up. */
   skipped: number;
-  /** Medzisnímky sú vypnuté, lebo ich GPU nestíhala počítať. */
+  /** Frame interpolation is off because the GPU could not keep up with it. */
   overloaded: boolean;
-  /** Ľavá polovica ukazuje pôvodný obraz. */
+  /** The left half shows the original picture. */
   compared: boolean;
 }
 
 interface OverlayConfig {
   video: HTMLVideoElement;
   gpu: Gpu;
-  /** `null` znamená, že je upscaling vypnutý. */
+  /** `null` means that upscaling is off. */
   options: () => OverlayOptions | null;
-  /** Sieť na medzisnímky pre daný rozmer, alebo `null`, kým sa pripravuje. */
+  /** The frame interpolation network for the given size, or `null` while it is being prepared. */
   motionNetwork: (source: Size) => MotionNetwork | null;
   mountPanel: MountPanel;
   onReport: (report: FrameReport) => void;
@@ -46,15 +46,15 @@ interface OverlayConfig {
 
 const MAX_FRAMES_IN_FLIGHT = 2;
 const DEFAULT_REFRESH_RATE = 60;
-const DISABLED_TEXT = "Vypnuté, vidíš pôvodný stream";
-const TOO_SMALL_TEXT = "Okno so streamom je príliš malé";
+const DISABLED_TEXT = "Off, this is the original stream";
+const TOO_SMALL_TEXT = "The stream window is too small";
 const COPIED_STYLES = ["objectFit", "objectPosition", "borderRadius", "transform", "transformOrigin", "zIndex"] as const;
-/** O koľko pixelov smie plátno minúť mriežku displeja. */
+/** How many pixels the canvas may be off the display grid. */
 const ALIGN_TOLERANCE = 0.01;
-/** Prehliadač dlhšie čísla skracuje, porovnanie so starou hodnotou by potom nikdy nesedelo. */
+/** The browser shortens longer numbers, so comparing with the old value would never match. */
 const px = (value: number) => `${Number(value.toFixed(3))}px`;
 
-/** Plátno položené presne na video. Pôvodné video ostáva pod ním nedotknuté. */
+/** A canvas placed exactly over the video. The original video stays untouched underneath. */
 export class StreamOverlay {
   private readonly config: OverlayConfig;
   private readonly canvas: HTMLCanvasElement;
@@ -90,8 +90,8 @@ export class StreamOverlay {
     this.panel = new StreamPanel(video, (host) => config.mountPanel(host, toggleFullscreen));
     this.panel.flash();
     this.context = this.canvas.getContext("webgpu")!;
-    // Nie "opaque": pod úplne nepriehľadným plátnom Chromium video takmer prestane obnovovať
-    // a snímky by chodili len raz za sekundu.
+    // Not "opaque": under a fully opaque canvas Chromium almost stops updating the video
+    // and frames would arrive only once a second.
     this.context.configure({
       device: gpu.device,
       format: gpu.canvasFormat,
@@ -99,7 +99,7 @@ export class StreamOverlay {
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
     });
     this.pipeline = new UpscalePipeline(gpu);
-    // Po odobratí videa zo stránky sa jeho veľkosť zmení na nulu a observer sa ozve.
+    // When the video is removed from the page its size becomes zero and the observer fires.
     this.resizeObserver = new this.view.ResizeObserver(() => {
       if (!video.isConnected) this.dispose();
     });
@@ -108,7 +108,7 @@ export class StreamOverlay {
     this.requestVideoFrame();
   }
 
-  /** Na chvíľu ukáže na videu, čo plugin práve robí. */
+  /** Briefly shows on the video what the plugin is doing. */
   flash() {
     this.panel.flash();
   }
@@ -160,7 +160,7 @@ export class StreamOverlay {
     this.place(output);
     this.report = {
       gpu: describeGpu(this.config.gpu),
-      method: enlarge ? this.pipeline.method(settings) : "len doostrenie",
+      method: enlarge ? this.pipeline.method(settings) : "sharpening only",
       source,
       output,
       sourceRate,
@@ -179,14 +179,14 @@ export class StreamOverlay {
     this.track();
   }
 
-  /** Zdroj, ktorý netreba zväčšiť, stačí doostriť. Preťaženej karte pomôže ľahká sieť, ak si používateľ nevybral inú. */
+  /** A source that needs no upscaling is only sharpened. An overloaded card gets the light network, unless the user chose another. */
   private adjust(options: OverlayOptions, enlarge: boolean, now: number): OverlayOptions {
     if (!enlarge) return { ...options, mode: "fsr" };
     const resting = options.detail === "auto" && this.networkPolicy.isResting(now);
     return resting ? { ...options, detail: "light" } : options;
   }
 
-  /** Zapne alebo vypne medzisnímky podľa nastavenia, rýchlosti streamu a výkonu GPU. */
+  /** Turns frame interpolation on or off by the setting, the stream's frame rate and the GPU's speed. */
   private updateSmoothing({ smooth: mode }: OverlayOptions, source: Size, sourceRate: number, now: number) {
     const milliseconds = this.smooth?.stream.milliseconds ?? 0;
     const wanted = this.policy.decide({ mode, sourceRate, refreshRate: this.refreshRate, milliseconds, now });
@@ -238,7 +238,7 @@ export class StreamOverlay {
     this.report = null;
   }
 
-  /** Zosúladí polohu a vzhľad plátna s videom, aj keď ho Discord medzitým presunul. */
+  /** Aligns the canvas with the video in position and looks, even if Discord has moved it meanwhile. */
   private place(output: Size) {
     const { video } = this.config;
     if (this.canvas.previousElementSibling !== video) video.after(this.canvas);
@@ -253,7 +253,7 @@ export class StreamOverlay {
     this.style(Object.fromEntries(Object.entries(box).map(([name, value]) => [name, px(value)])));
   }
 
-  /** Bežný prípad: jeden pixel plátna je presne jeden pixel displeja. */
+  /** The usual case: one canvas pixel is exactly one display pixel. */
   private placeOnPixels({ width, height }: Size, { borderRadius, zIndex }: CSSStyleDeclaration) {
     const { video } = this.config;
     const { devicePixelRatio } = this.view;
@@ -267,7 +267,7 @@ export class StreamOverlay {
     });
     const wanted = centeredCorner({ width, height }, video.getBoundingClientRect(), devicePixelRatio);
     const current = this.canvas.getBoundingClientRect();
-    // Skryté plátno nemá polohu. Dorovná sa pri ďalšej snímke.
+    // A hidden canvas has no position. It is aligned on the next frame.
     if (!current.width) return this.style({ left: px(video.offsetLeft), top: px(video.offsetTop) });
     for (const side of ["left", "top"] as const) {
       const shift = wanted[side] - current[side];

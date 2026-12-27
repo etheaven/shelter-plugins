@@ -1,6 +1,6 @@
 import { defineConfig } from "@uwu/lune";
 
 export default defineConfig({
-  // Váhy neurónových sietí sa zabalia priamo do pluginu ako text base64.
+  // The neural network weights are bundled straight into the plugin as base64 text.
   input: { moduleTypes: { ".bin": "base64" } },
 });

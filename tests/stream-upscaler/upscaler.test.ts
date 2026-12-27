@@ -17,7 +17,7 @@ const load = (name: string, shape: UpscalerShape) => {
 };
 const networks = [load("upscaler-light", LIGHT_SHAPE), load("upscaler-detailed", DETAILED_SHAPE)];
 
-/** Shadery po vrstvách, posledná vrstva je rozdelená na opravu farieb a pamäť. */
+/** Shaders by layer, the last layer is split into the colour correction and the memory. */
 const byLayer = (weights: UpscalerWeights, halfPrecision: boolean, constantWeights: boolean): LayerPass[][] => {
   const { first, middle, fix, memory } = upscalerPasses(weights, { halfPrecision, constantWeights });
   return [first, ...middle, [...fix, ...memory]];
@@ -25,7 +25,7 @@ const byLayer = (weights: UpscalerWeights, halfPrecision: boolean, constantWeigh
 const outputsOf = (passes: LayerPass[]) => passes.flatMap(({ outputs }) => outputs).sort((a, b) => a - b);
 const upTo = (count: number) => Array.from({ length: count }, (_, i) => i);
 
-test("váhy v kóde: každá matica je tam práve raz a kód neobsahuje nezmysly", () => {
+test("weights in code: every matrix is there exactly once and the code contains no nonsense", () => {
   for (const weights of networks)
     byLayer(weights, true, true).forEach((passes, i) => {
       const matrices = passes.flatMap(({ code }) => code.match(/\bM\([^)]*\)/g) ?? []);
@@ -34,7 +34,7 @@ test("váhy v kóde: každá matica je tam práve raz a kód neobsahuje nezmysly
     });
 });
 
-test("váhy cez uniform: odovzdajú sa všetky, každá sa použije a zmestí sa do zaručených 64 kB", () => {
+test("weights in a uniform: all are passed, each is used and they fit into the guaranteed 64 kB", () => {
   for (const weights of networks)
     for (const half of [true, false])
       byLayer(weights, half, false).forEach((passes, i) => {
@@ -47,7 +47,7 @@ test("váhy cez uniform: odovzdajú sa všetky, každá sa použije a zmestí sa
       });
 });
 
-test("shadery zapíšu každú vrstvu textúry práve raz a najviac štyri naraz", () => {
+test("shaders write every texture layer exactly once and at most four at a time", () => {
   for (const { shape, layers } of networks) {
     const { first, middle, fix, memory } = upscalerPasses({ shape, layers }, { halfPrecision: true, constantWeights: true });
     for (const passes of [first, ...middle]) assert.deepEqual(outputsOf(passes), upTo(shape.groups));
@@ -57,7 +57,7 @@ test("shadery zapíšu každú vrstvu textúry práve raz a najviac štyri naraz
   }
 });
 
-test("výstup prvej vrstvy pripočíta len posledná stredná vrstva", () => {
+test("only the last middle layer adds the output of the first layer", () => {
   const { middle } = upscalerPasses(networks[0], { halfPrecision: true, constantWeights: true });
   assert.deepEqual(
     middle.map((passes) => passes.every(({ code }) => code.includes("var first:"))),
@@ -65,6 +65,6 @@ test("výstup prvej vrstvy pripočíta len posledná stredná vrstva", () => {
   );
 });
 
-test("poškodený súbor s váhami sa odmietne", () => {
-  assert.throws(() => parseUpscalerWeights(new Float32Array(10), LIGHT_SHAPE), /nesprávnu veľkosť/);
+test("a damaged weights file is rejected", () => {
+  assert.throws(() => parseUpscalerWeights(new Float32Array(10), LIGHT_SHAPE), /wrong size/);
 });

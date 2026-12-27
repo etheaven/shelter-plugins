@@ -1,10 +1,10 @@
 const WINDOW_MS = 1000;
 
-/** Počíta snímky za poslednú sekundu. */
+/** Counts the frames in the last second. */
 export class FrameRate {
   private times: number[] = [];
 
-  /** Zapíše snímku v čase `now` (ms) a vráti aktuálny počet snímok za sekundu. */
+  /** Records a frame at time `now` (ms) and returns the current frames per second. */
   add(now: number): number {
     this.times = [...this.times.filter((time) => now - time < WINDOW_MS), now];
     return this.times.length;

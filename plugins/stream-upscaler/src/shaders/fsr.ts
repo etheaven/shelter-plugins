@@ -1,8 +1,8 @@
 import { FULLSCREEN_VERTEX, LOAD_CLAMPED } from "./common.ts";
 
 /**
- * AMD FidelityFX Super Resolution 1.0, prepis do WGSL. Pôvodný kód má licenciu MIT.
- * EASU zväčšuje pozdĺž hrán, RCAS potom doostruje bez presvetlených obrysov.
+ * AMD FidelityFX Super Resolution 1.0, ported to WGSL. The original code is under the MIT license.
+ * EASU upscales along edges, RCAS then sharpens without bright halos.
  */
 export const EASU = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}
 @group(0) @binding(0) var source: texture_2d<f32>;
@@ -30,7 +30,7 @@ fn tapWeight(offset: vec2f, direction: vec2f, stretch: vec2f, lobe: f32, limit: 
   let center = position.xy * vec2f(textureDimensions(source)) / outputSize - 0.5;
   let origin = vec2i(floor(center));
   let f = center - floor(center);
-  // Dvanásť okolitých pixelov, poradie: b c / e f g h / i j k l / n o
+  // Twelve neighbouring pixels, in order: b c / e f g h / i j k l / n o
   var offsets = array<vec2i, 12>(
     vec2i(0, -1), vec2i(1, -1), vec2i(-1, 0), vec2i(0, 0), vec2i(1, 0), vec2i(2, 0),
     vec2i(-1, 1), vec2i(0, 1), vec2i(1, 1), vec2i(2, 1), vec2i(0, 2), vec2i(1, 2));
@@ -64,10 +64,10 @@ fn tapWeight(offset: vec2f, direction: vec2f, stretch: vec2f, lobe: f32, limit: 
   return clamp(sum / total, low, high);
 }`;
 
-/** Doostrenie všetkého okrem textu, prípadne porovnanie s pôvodným obrazom v ľavej polovici. */
+/** Sharpens everything except text, optionally with the original picture in the left half for comparison. */
 export const SHARPEN = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}
 struct Settings { outputSize: vec2f, sharpness: f32, split: f32, vivid: f32 }
-/** Polovica hrúbky deliacej čiary v pixeloch. */
+/** Half the width of the dividing line in pixels. */
 const LINE = 2.0;
 @group(0) @binding(0) var image: texture_2d<f32>;
 @group(0) @binding(1) var original: texture_2d<f32>;
@@ -95,7 +95,7 @@ fn sharpen(p: vec2i) -> vec3f {
 
 fn brightness(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 
-/** Zvýrazní rozdiel oproti širšiemu okoliu a oživí hlavne nevýrazné farby. */
+/** Emphasises the difference from the wider surroundings and brings out mostly the dull colours. */
 fn enliven(color: vec3f, uv: vec2f) -> vec3f {
   let texel = 1.0 / vec2f(textureDimensions(original));
   var around = 0.0;

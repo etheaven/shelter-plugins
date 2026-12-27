@@ -1,16 +1,16 @@
 import { prelude as types } from "../shaders/common.ts";
 
 /**
- * Shadery pre vrstvy siete RIFE. Dáta ležia v bufferoch po štvoriciach kanálov:
- * index = (y * šírka + x) * štvorice + poradie štvorice.
- * Váhy sú matice 4×4 v poradí [výstupná štvorica][bod jadra][vstupná štvorica].
+ * Shaders for the layers of the RIFE network. Data lies in buffers in groups of four channels:
+ * index = (y * width + x) * groups + group number.
+ * Weights are 4×4 matrices in the order [output group][kernel point][input group].
  */
 export interface Grid {
   width: number;
   height: number;
 }
 
-/** Váhy jednej vrstvy tak, ako ležia v súbore. */
+/** Weights of one layer, exactly as they lie in the file. */
 export interface LayerValues {
   weights: ArrayLike<number>;
   biases: ArrayLike<number>;
@@ -31,20 +31,20 @@ interface ConvolutionSpec {
   outputGroups: number;
   stride: 1 | 2;
   activation: Activation;
-  /** Prvá vrstva číta priamo obrázok, ostatné buffer. */
+  /** The first layer reads the image directly, the others read a buffer. */
   source: "buffer" | "image";
   halfPrecision: boolean;
-  /** Váhy vložené priamo do kódu. Na NVIDII je to pri malých vrstvách výrazne rýchlejšie. */
+  /** Weights placed directly in the code. On NVIDIA this is much faster for small layers. */
   constants?: LayerValues;
 }
 
-/** Do tejto veľkosti sa celý vstup zmestí do registrov a jedno spustenie počíta všetky kanály naraz. */
+/** Up to this size the whole input fits into registers and one invocation computes all channels at once. */
 const MAX_UNROLLED_GROUPS = 8;
 
 export const usesUnrolled = (spec: Pick<ConvolutionSpec, "inputGroups" | "outputGroups">) =>
   Math.max(spec.inputGroups, spec.outputGroups) <= MAX_UNROLLED_GROUPS;
 
-/** Počet pracovných skupín pre výstup danej veľkosti. */
+/** Number of workgroups for an output of the given size. */
 export function convolutionWorkgroups(
   spec: Pick<ConvolutionSpec, "inputGroups" | "outputGroups">,
   { width, height }: Grid,
@@ -54,7 +54,7 @@ export function convolutionWorkgroups(
     : [Math.ceil(width / 4), Math.ceil(height / 4), Math.ceil(spec.outputGroups / 4)];
 }
 
-/** Konvolúcia 3×3 s nulovým okrajom. */
+/** 3×3 convolution with zero padding. */
 export function convolutionShader(spec: ConvolutionSpec): string {
   return usesUnrolled(spec) ? unrolledConvolution(spec) : wideConvolution(spec);
 }
@@ -71,7 +71,7 @@ ${
   }`;
 }
 
-/** Jedno spustenie = jeden pixel, všetky kanály. Súčet sa tvorí po bodoch jadra, aby stačilo málo registrov. */
+/** One invocation = one pixel, all channels. Summed by kernel points, so that few registers are enough. */
 function unrolledConvolution(spec: ConvolutionSpec): string {
   const { input, inputGroups: inputs, outputGroups: outputs, stride, activation, source, constants } = spec;
   const [width, height] = [input.width / stride, input.height / stride];
@@ -105,7 +105,7 @@ function unrolledConvolution(spec: ConvolutionSpec): string {
 }`;
 }
 
-/** Jedno spustenie = jeden pixel a jedna štvorica kanálov. Široké vrstvy majú málo pixelov, preto sa delia aj podľa kanálov. */
+/** One invocation = one pixel and one group of channels. Wide layers have few pixels, so they are split by channels too. */
 function wideConvolution(spec: ConvolutionSpec): string {
   const { input, inputGroups: inputs, outputGroups: outputs, stride, activation } = spec;
   const [width, height] = [input.width / stride, input.height / stride];
@@ -132,7 +132,7 @@ interface TransposedSpec {
   halfPrecision: boolean;
 }
 
-/** Spoločné jadro transponovanej konvolúcie 4×4 s krokom 2: každý výstup berie štyri vstupné pixely. */
+/** Shared core of the transposed 4×4 convolution with stride 2: every output takes four input pixels. */
 function transposedCore({ input, inputGroups: inputs, halfPrecision }: TransposedSpec) {
   return `${prelude(halfPrecision)}
 @group(0) @binding(0) var<storage, read> data: array<V>;
@@ -153,7 +153,7 @@ fn transposed(p: vec2i, o: u32) -> V {
 }`;
 }
 
-/** Posledná vrstva kódovača: štyri príznaky na pixel v plnom rozlíšení. */
+/** Last layer of the encoder: four features per pixel at full resolution. */
 export function featureShader(spec: TransposedSpec): string {
   return `${transposedCore(spec)}
 @group(0) @binding(3) var features: texture_storage_2d<rgba16float, write>;
@@ -163,7 +163,7 @@ export function featureShader(spec: TransposedSpec): string {
 }`;
 }
 
-/** Textúry, do ktorých blok zapisuje, a prvý kanál siete v každej z nich. */
+/** The textures a block writes to, and the first network channel in each of them. */
 const BLOCK_TEXTURES = [
   { name: "flow", first: 0, count: 4 },
   { name: "mask", first: 4, count: 1 },
@@ -171,7 +171,7 @@ const BLOCK_TEXTURES = [
   { name: "extraB", first: 9, count: 4 },
 ];
 
-/** Posledná vrstva bloku vrátane preusporiadania štyroch kanálov na 2×2 pixely. */
+/** Last layer of a block, including the shuffle of four channels into 2×2 pixels. */
 export function blockOutputShader(spec: TransposedSpec): string {
   return spec.inputGroups <= MAX_UNROLLED_GROUPS ? narrowBlockOutput(spec) : wideBlockOutput(spec);
 }
@@ -186,7 +186,7 @@ const blockTextureBindings = () =>
     ({ name }, i) => `@group(0) @binding(${3 + i}) var ${name}: texture_storage_2d<rgba16float, write>;`,
   ).join("\n");
 
-/** Úzke bloky majú veľa pixelov, preto jedno spustenie počíta všetky kanály naraz. */
+/** Narrow blocks have many pixels, so one invocation computes all channels at once. */
 function narrowBlockOutput({ input, inputGroups: inputs, halfPrecision }: TransposedSpec): string {
   const channels = BLOCK_TEXTURES.reduce((total, { count }) => total + count, 0);
   const value = (first: number, count: number, i: number) => (i < count ? `f32(sum[${first + i}][s])` : "0.0");
@@ -221,7 +221,7 @@ ${blockTextureBindings()}
 }`;
 }
 
-/** Os z vyberá textúru, aby aj pár pixelov s mnohými kanálmi zamestnalo celú GPU. */
+/** The z axis picks the texture, so that even a few pixels with many channels keep the whole GPU busy. */
 function wideBlockOutput(spec: TransposedSpec): string {
   const branch = ({ name, first, count }: (typeof BLOCK_TEXTURES)[number], z: number) => {
     const channels = Array.from({ length: count }, (_, i) => i);
@@ -245,17 +245,17 @@ ${blockTextureBindings()}
 }`;
 }
 
-/** Súčet posunov zo všetkých doterajších blokov v plnom rozlíšení. */
+/** Sum of the shifts from all blocks so far, at full resolution. */
 export const flowSum = (scales: number[]) => /* wgsl */ `
 fn totalFlow(uv: vec2f) -> vec4f {
   return ${scales.map((scale, i) => `textureSampleLevel(flow${i}, bilinear, uv, 0.0) * ${scale.toFixed(1)}`).join(" + ")};
 }`;
 
 interface GatherSpec {
-  /** Rozmer siete v plnom rozlíšení (doplnený na násobok 128). */
+  /** Network size at full resolution (padded to a multiple of 128). */
   full: Grid;
   scale: number;
-  /** Mierky predošlých blokov. Pri prvom bloku prázdne. */
+  /** Scales of the previous blocks. Empty for the first block. */
   previous: number[];
   halfPrecision: boolean;
 }
@@ -264,8 +264,8 @@ export const FIRST_GATHER_GROUPS = 4;
 export const NEXT_GATHER_GROUPS = 7;
 
 /**
- * Pripraví vstup bloku: snímky a príznaky posunuté podľa doterajšieho odhadu.
- * Zmenšenie v pôvodnej sieti číta len 2×2 stredové pixely, preto stačí počítať iba tie.
+ * Prepares the input of a block: frames and features shifted by the estimate so far.
+ * Downscaling in the original network reads only the 2×2 centre pixels, so only those need computing.
  */
 export function gatherShader({ full, scale, previous, halfPrecision }: GatherSpec): string {
   const groups = previous.length ? NEXT_GATHER_GROUPS : FIRST_GATHER_GROUPS;

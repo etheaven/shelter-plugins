@@ -1,10 +1,10 @@
 import { FULLSCREEN_VERTEX } from "../shaders/common.ts";
 import { flowSum, type Grid } from "./layers.ts";
 
-/** Z koľkých pixelov sa počíta priemerná nezhoda: každý šestnásty v oboch smeroch. */
+/** Which pixels the average mismatch is computed from: every sixteenth in both directions. */
 const CHECK_STEP = 16;
 const CHECK_PRECISION = 1024;
-/** Ako ostro sa prepína medzi posunutým a nehybným obrazom. Hodnoty sú z merania na LoL s chatom. */
+/** How sharply it switches between the shifted and the still picture. Values measured on LoL with chat. */
 const STILL_GAIN = 400;
 const STILL_BIAS = 0.001;
 
@@ -18,9 +18,9 @@ ${scales.map((_, i) => `@group(0) @binding(${4 + i}) var flow${i}: texture_2d<f3
 ${flowSum(scales)}`;
 
 /**
- * Pre každý pixel porovná, či sa snímky lepšie zhodujú po posunutí, alebo bez neho. Nehybný text
- * nad pohyblivou hrou tak ostane na mieste. Zároveň spočíta priemernú nezhodu, podľa ktorej sa
- * spozná strih alebo skok kamery.
+ * For every pixel, compares whether the frames match better with or without the shift. This keeps still text
+ * over a moving game in place. It also computes the average mismatch, which reveals
+ * a cut or a camera jump.
  */
 export const comparisonShader = (full: Grid, scales: number[]) => /* wgsl */ `${BINDINGS(scales)}
 @group(0) @binding(${4 + scales.length}) var<storage, read_write> disagreement: atomic<u32>;
@@ -39,7 +39,7 @@ export const comparisonShader = (full: Grid, scales: number[]) => /* wgsl */ `${
   if (all(id.xy % ${CHECK_STEP}u == vec2u(${CHECK_STEP / 2}u))) { atomicAdd(&disagreement, u32(moved * ${CHECK_PRECISION}.0)); }
 }`;
 
-/** Zloží medzisnímku: obe zväčšené snímky posunie podľa pohybu a zmieša podľa masky. */
+/** Composes the in-between frame: shifts both upscaled frames along the motion and blends them by the mask. */
 export const compositeShader = (full: Grid, scales: number[], maxDisagreement: number) => /* wgsl */ `${FULLSCREEN_VERTEX}
 ${BINDINGS(scales)}
 @group(0) @binding(${4 + scales.length}) var mask: texture_2d<f32>;
@@ -58,7 +58,7 @@ ${BINDINGS(scales)}
   let a = textureSampleLevel(imageA, bilinear, (p + flow.xy) / source, 0.0).rgb;
   let b = textureSampleLevel(imageB, bilinear, (p + flow.zw) / source, 0.0).rgb;
   let weight = 1.0 / (1.0 + exp(-textureSampleLevel(mask, bilinear, uv, 0.0).r));
-  // Deväť vzoriek medzi pixelmi pokryje okolie 5×5.
+  // Nine samples placed between pixels cover a 5×5 neighbourhood.
   var benefit = 0.0;
   for (var y = -1; y <= 1; y++) {
     for (var x = -1; x <= 1; x++) {

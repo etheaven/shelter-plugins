@@ -5,13 +5,13 @@ import { otherCopies } from "../../plugins/stream-upscaler/src/duplicates.ts";
 const upscaler = { js: 'log(["[stream-upscaler]", error])' };
 const unrelated = { js: "console" };
 
-test("nájde inú spustenú kópiu, aj keď sa volá inak", () => {
-  const installed = { "stary-subor": upscaler, "z-adresy": upscaler, "iny-plugin": unrelated };
-  assert.deepEqual(otherCopies("z-adresy", Object.keys(installed), installed), ["stary-subor"]);
+test("finds another running copy even under a different name", () => {
+  const installed = { "stary-subor": upscaler, "from-url": upscaler, "other-plugin": unrelated };
+  assert.deepEqual(otherCopies("from-url", Object.keys(installed), installed), ["stary-subor"]);
 });
 
-test("vypnutej kópie ani iných pluginov si nevšíma", () => {
-  const installed = { "stary-subor": upscaler, "z-adresy": upscaler, "iny-plugin": unrelated };
-  assert.deepEqual(otherCopies("z-adresy", ["z-adresy", "iny-plugin"], installed), []);
-  assert.deepEqual(otherCopies("z-adresy", ["z-adresy", "zmazany"], installed), []);
+test("ignores a copy that is off, and other plugins", () => {
+  const installed = { "stary-subor": upscaler, "from-url": upscaler, "other-plugin": unrelated };
+  assert.deepEqual(otherCopies("from-url", ["from-url", "other-plugin"], installed), []);
+  assert.deepEqual(otherCopies("from-url", ["from-url", "deleted"], installed), []);
 });

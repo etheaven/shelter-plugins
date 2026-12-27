@@ -1,8 +1,8 @@
 import { prelude } from "./common.ts";
 
-/** Spoločný základ konvolúcií 3×3 zväčšovacej siete. Kanály idú po štvoriciach, každá je jedna vrstva textúry. */
+/** Shared base for the 3×3 convolutions of the upscaling network. Channels go in groups of four, each is one texture layer. */
 export interface Layer {
-  /** Matice 4×4 po stĺpcoch v poradí [výstupná štvorica][vstupná štvorica][bod jadra]. */
+  /** 4×4 matrices by columns in the order [output group][input group][kernel point]. */
   kernels: ArrayLike<number>;
   bias: ArrayLike<number>;
 }
@@ -15,24 +15,24 @@ export interface LayerShape {
 export interface ShaderTarget {
   halfPrecision: boolean;
   /**
-   * Váhy priamo v kóde shadera. NVIDIA je s nimi niekoľkokrát rýchlejšia, Apple naopak pomalšia
-   * (merané na RTX 4090 a M4 Pro), tam idú cez uniform.
+   * Weights directly in the shader code. NVIDIA is several times faster with them, Apple on the contrary slower
+   * (measured on an RTX 4090 and an M4 Pro), so there they go through a uniform.
    */
   constantWeights: boolean;
 }
 
-/** Shader, ktorý počíta časť výstupov jednej vrstvy. */
+/** A shader that computes part of the outputs of one layer. */
 export interface LayerPass {
   code: string;
-  /** Vrstvy výstupnej textúry, do ktorých zapisuje. */
+  /** The output texture layers it writes to. */
   outputs: number[];
-  /** Matice pre uniform za sebou, alebo `null`, keď sú priamo v kóde. */
+  /** Matrices for the uniform one after another, or `null` when they are in the code. */
   uniform: Float32Array | null;
 }
 
 export const TAPS = [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((x) => [x, y] as const));
 const MATRIX_SIZE = 16;
-/** Toľko textúr smie jeden shader zapisovať na každej karte. */
+/** One shader may write this many textures on any card. */
 const MAX_OUTPUTS = 4;
 
 export const range = (count: number) => Array.from({ length: count }, (_, i) => i);
@@ -44,7 +44,7 @@ const list = (values: ArrayLike<number>, start: number, count: number) =>
     .map((i) => String(Number(values[start + i].toPrecision(5))))
     .join(",");
 
-/** Rozdelí súvislé váhy zo súboru na vrstvy. */
+/** Splits the continuous weights from the file into layers. */
 export function splitWeights(values: ArrayLike<number>, shapes: LayerShape[]): Layer[] {
   let offset = 0;
   const take = (count: number) => {
@@ -56,28 +56,28 @@ export function splitWeights(values: ArrayLike<number>, shapes: LayerShape[]): L
     kernels: take(inputs * outputs * TAPS.length * MATRIX_SIZE),
     bias: take(outputs * 4),
   }));
-  if (offset !== values.length) throw new Error("Váhy zväčšovacej siete majú nesprávnu veľkosť");
+  if (offset !== values.length) throw new Error("The upscaling network weights have the wrong size");
   return layers;
 }
 
 interface Convolution {
   layer: Layer;
-  /** Koľko štvoríc má vstup vrstvy. */
+  /** How many groups the layer's input has. */
   inputs: number;
-  /** Výstupné štvorice, ktoré shader spočíta do premenných `s0`, `s1`… podľa poradia. */
+  /** The output groups the shader computes into variables `s0`, `s1`… in order. */
   sums: number[];
-  /** Vstupné textúry. */
+  /** Input textures. */
   bindings: string[];
-  /** Kód, ktorý v bode `q` načíta vstup do premenných `v0`, `v1`… */
+  /** Code that loads the input at point `q` into variables `v0`, `v1`… */
   read: string;
-  /** Vrstvy výstupnej textúry a výraz, ktorý sa do každej zapíše. */
+  /** Output texture layers and the expression written to each of them. */
   outputs: { index: number; value: string }[];
-  /** Textúra, podľa ktorej sa určí rozmer. */
+  /** The texture that determines the size. */
   sized: string;
   target: ShaderTarget;
 }
 
-/** Jedno spustenie počíta jeden pixel. Súčet ide po bodoch jadra, aby stačilo málo registrov. */
+/** One invocation computes one pixel. Summed by kernel points, so that few registers are enough. */
 export function convolutionPass(convolution: Convolution): LayerPass {
   const { layer, inputs, sums, bindings, read, outputs, sized, target } = convolution;
   const uniform: number[] = [];

@@ -1,5 +1,5 @@
 {
   "name": "Stream Upscaler",
   "author": "etheaven",
-  "description": "Zväčší sledovaný stream cez GPU, vyčistí drobný text a dopočíta snímky z 30 na 60 fps"
+  "description": "Upscales the stream you are watching on your GPU, cleans up small text and turns 30 fps into 60"
 }

@@ -14,34 +14,34 @@ export interface Programs {
 }
 
 export interface Gpu {
-  /** Výrobca a architektúra, napríklad „nvidia lovelace“. */
+  /** Vendor and architecture, for example "nvidia lovelace". */
   name: string;
   vendor: string;
   device: GPUDevice;
   canvasFormat: GPUTextureFormat;
   sampler: GPUSampler;
   programs: Programs;
-  /** Ľahká sieť je vždy, podrobná až keď sa pripraví. */
+  /** The light network is always there, the detailed one only once it is ready. */
   networks: { light: UpscalerNetwork; detailed: UpscalerNetwork | null };
-  /** Koľko milisekúnd trvá jedna snímka podrobnou sieťou. `null`, kým to nie je zmerané, nekonečno, keď sa nepripravila. */
+  /** Milliseconds per frame with the detailed network. `null` until measured, infinity if it could not be prepared. */
   milliseconds: number | null;
 }
 
-/** Pri 30 snímkach za sekundu ostane polovica času na medzisnímky a na samotný Discord. */
+/** At 30 frames per second this leaves half the time for the in-between frames and for Discord itself. */
 const MAX_MILLISECONDS = 17;
 
-/** Či podrobná sieť na tejto karte stíha v reálnom čase. */
+/** Whether this card can run the detailed network in real time. */
 export const keepsUp = ({ milliseconds }: Pick<Gpu, "milliseconds">) =>
   milliseconds !== null && milliseconds <= MAX_MILLISECONDS;
 
-/** Výpočty s polovičnou presnosťou sú rýchlejšie, časové značky treba na meranie karty. */
+/** Half precision computes faster, timestamps are needed to measure the card. */
 const USEFUL_FEATURES: GPUFeatureName[] = ["shader-f16", "timestamp-query"];
 
 export class GpuUnavailableError extends Error {}
 
 async function requestDevice(): Promise<Pick<Gpu, "device" | "name" | "vendor">> {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
-  if (!adapter || adapter.info?.isFallbackAdapter) throw new GpuUnavailableError("WebGPU adapter nie je dostupný");
+  if (!adapter || adapter.info?.isFallbackAdapter) throw new GpuUnavailableError("No WebGPU adapter is available");
   const requiredFeatures = USEFUL_FEATURES.filter((feature) => adapter.features.has(feature));
   const { vendor, architecture } = adapter.info;
   const device = await adapter.requestDevice({ label: "stream-upscaler", requiredFeatures });

@@ -4,22 +4,22 @@ import { NetworkPolicy, SmoothPolicy } from "../../plugins/stream-upscaler/src/i
 
 const normal = { mode: "auto", sourceRate: 30, refreshRate: 60, milliseconds: 15, now: 0 } as const;
 
-test("auto dopĺňa 30 snímok, ale 60 už nechá tak", () => {
+test("auto fills in 30 frames but leaves 60 alone", () => {
   assert.equal(new SmoothPolicy().decide(normal), true);
   assert.equal(new SmoothPolicy().decide({ ...normal, sourceRate: 60, refreshRate: 144 }), false);
 });
 
-test("max dopĺňa aj 60 snímok, keď ich displej vie ukázať", () => {
+test("max fills in 60 frames too, when the display can show them", () => {
   assert.equal(new SmoothPolicy().decide({ ...normal, mode: "max", sourceRate: 60, refreshRate: 144, milliseconds: 8 }), true);
   assert.equal(new SmoothPolicy().decide({ ...normal, mode: "max", sourceRate: 60, refreshRate: 60 }), false);
 });
 
-test("vypnutý režim a takmer stojaci obraz nič nedopĺňajú", () => {
+test("off and an almost still picture fill in nothing", () => {
   assert.equal(new SmoothPolicy().decide({ ...normal, mode: "off" }), false);
   assert.equal(new SmoothPolicy().decide({ ...normal, sourceRate: 5 }), false);
 });
 
-test("pri trvalom preťažení sa na minútu vypne, krátky výkyv nevadí", () => {
+test("lasting overload turns it off for a minute, a short spike does not matter", () => {
   const policy = new SmoothPolicy();
   const slow = { ...normal, milliseconds: 31 };
   assert.equal(policy.decide({ ...slow, now: 0 }), true);
@@ -31,10 +31,10 @@ test("pri trvalom preťažení sa na minútu vypne, krátky výkyv nevadí", () 
   assert.equal(policy.decide({ ...normal, now: 64_000 }), true);
 });
 
-test("pri opakovanom preťažení skúša znova čoraz zriedkavejšie", () => {
+test("repeated overload makes attempts less and less frequent", () => {
   const policy = new SmoothPolicy();
   const slow = { ...normal, milliseconds: 40 };
-  /** Preťaží kartu od času `now` a vráti, kedy sa najbližšie pokúsi znova. */
+  /** Overloads the card from time `now` and returns when it will try again. */
   const overload = (now: number) => {
     assert.equal(policy.decide({ ...slow, now }), true);
     assert.equal(policy.decide({ ...slow, now: now + 1600 }), false);
@@ -50,32 +50,32 @@ test("pri opakovanom preťažení skúša znova čoraz zriedkavejšie", () => {
   assert.equal(overload(2_300_000), 600_000);
 });
 
-/** Pustí snímky rýchlosťou 30 za sekundu, z každých štyroch sa `skipped` vynechá. Vráti čas poslednej. */
+/** Plays frames at 30 per second, `skipped` out of every four are skipped. Returns the time of the last one. */
 function play(policy: NetworkPolicy, from: number, seconds: number, skipped: number) {
   let now = from;
   for (let i = 0; i < seconds * 30; i++) policy.record(i % 4 < skipped, (now = from + (i * 1000) / 30));
   return now;
 }
 
-test("ojedinelé vynechané snímky podrobnú sieť nevypnú", () => {
+test("occasional skipped frames do not turn off the detailed network", () => {
   const policy = new NetworkPolicy();
   policy.record(true, 0);
   assert.equal(policy.isResting(play(policy, 100, 20, 0)), false);
 });
 
-test("keď karta sústavne vynecháva snímky, na minútu oddýchne s ľahkou sieťou a potom skúsi znova", () => {
+test("when the card keeps skipping frames, it rests with the light network for a minute and then tries again", () => {
   const policy = new NetworkPolicy();
   const now = play(policy, 0, 4, 2);
   assert.equal(policy.isResting(now), true);
   assert.equal(policy.isResting(now + 61_000), false);
 });
 
-test("krátke zaseknutie nestačí, treba aspoň sekundu záznamu", () => {
+test("a short hiccup is not enough, at least a second of history is needed", () => {
   const policy = new NetworkPolicy();
   assert.equal(policy.isResting(play(policy, 0, 0.5, 4)), false);
 });
 
-test("opakovaný neúspech predlžuje oddych podrobnej siete", () => {
+test("repeated failure makes the detailed network rest longer", () => {
   const policy = new NetworkPolicy();
   const first = play(policy, 0, 4, 2);
   assert.equal(policy.isResting(first + 61_000), false);

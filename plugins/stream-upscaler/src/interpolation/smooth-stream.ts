@@ -5,17 +5,17 @@ import type { EncodedFrame, MotionNetwork } from "./network.ts";
 import { Pacer } from "./pacer.ts";
 
 interface Slot extends EncodedFrame {
-  /** Zväčšená a doostrená snímka. */
+  /** An upscaled and sharpened frame. */
   output: GPUTexture;
 }
 
-/** Tri snímky: zobrazovaná, predošlá a práve počítaná sa nesmú prepisovať. */
+/** Three frames: the one shown, the previous one and the one being computed must not overwrite each other. */
 const FRAME_SLOTS = 3;
 const BETWEEN_SLOTS = 2;
 const FIRST_LATENCY_MS = 12;
 const LATENCY_SMOOTHING = 0.1;
 
-/** Zväčšuje snímky, dopočítava medzi ne ďalšie a vydáva ich na plátno v pravidelných časoch. */
+/** Upscales frames, computes others between them and puts them on the canvas at regular times. */
 export class SmoothStream {
   readonly pacer = new Pacer();
   private readonly gpu: Gpu;
@@ -34,7 +34,7 @@ export class SmoothStream {
     this.pipeline = pipeline;
   }
 
-  /** Ako dlho trvá GPU spracovať snímku vrátane medzisnímky. */
+  /** How long the GPU takes to process a frame, including the in-between frame. */
   get milliseconds() {
     return this.latency;
   }
@@ -61,7 +61,7 @@ export class SmoothStream {
     this.measure();
   }
 
-  /** Skopíruje na plátno záber, ktorému práve prišiel čas. Vráti, či sa niečo zmenilo. */
+  /** Copies the picture whose time has just come to the canvas. Returns whether anything changed. */
   present(now: number, target: () => GPUTexture): boolean {
     const shot = this.pacer.take(now);
     if (!shot) return false;

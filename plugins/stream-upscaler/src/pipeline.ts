@@ -3,17 +3,17 @@ import { keepsUp, WORK_FORMAT, type Gpu } from "./gpu.ts";
 import { connectNetwork, type Bind, type CreateTexture, type NetworkRun, type UpscalerNetwork } from "./network.ts";
 
 export type Mode = "ai" | "fsr";
-/** Ktorú sieť použiť: podľa výkonu karty, vždy podrobnú, alebo vždy ľahkú. */
+/** Which network to use: by the card's speed, always the detailed one, or always the light one. */
 export type Detail = "auto" | "high" | "light";
 
 export interface FrameOptions {
   mode: Mode;
   detail: Detail;
-  /** 0 až 1 */
+  /** 0 to 1 */
   sharpness: number;
-  /** Aká časť obrazu zľava ostane pôvodná, 0 = nič. */
+  /** Share of the picture from the left that stays original, 0 = none. */
   split: number;
-  /** Miestny kontrast a farby, 0 až 1. */
+  /** Local contrast and colour, 0 to 1. */
   vivid: number;
 }
 
@@ -25,12 +25,12 @@ interface DrawPass {
 }
 
 interface Chain {
-  /** `null` znamená FSR bez siete. */
+  /** `null` means FSR without a network. */
   network: UpscalerNetwork | null;
   source: Size;
   output: Size;
   frame: GPUTexture;
-  /** `null`, keď zväčšuje len FSR. */
+  /** `null` when only FSR is upscaling. */
   run: NetworkRun | null;
   passes: DrawPass[];
   sharpenBindings: GPUBindGroup;
@@ -45,23 +45,23 @@ function pickNetwork(gpu: NetworkChoice, detail: Detail): UpscalerNetwork {
   return (wanted && gpu.networks.detailed) || gpu.networks.light;
 }
 
-/** Čím sa pri týchto nastaveniach zväčšuje. */
+/** What these settings upscale with. */
 export function methodName(gpu: NetworkChoice, { mode, detail }: Pick<FrameOptions, "mode" | "detail">): string {
   if (mode === "fsr") return "FSR";
-  if (pickNetwork(gpu, detail) === gpu.networks.detailed) return "podrobná sieť";
+  if (pickNetwork(gpu, detail) === gpu.networks.detailed) return "detailed network";
   const isPreparing = detail !== "light" && gpu.milliseconds === null;
-  return isPreparing ? "ľahká sieť, podrobná sa pripravuje" : "ľahká sieť";
+  return isPreparing ? "light network, detailed one is getting ready" : "light network";
 }
 
 const WORKGROUP = 8;
 const SETTINGS_BYTES = 32;
 
-/** Reťaz GPU prechodov pre jedno video. Textúry sa vytvoria znova len pri zmene rozmerov. */
+/** The chain of GPU passes for one video. Textures are created again only when the size changes. */
 export class UpscalePipeline {
   private readonly gpu: Gpu;
   private readonly settings: GPUBuffer;
   private chain: Chain | null = null;
-  /** Niektoré klienty podávajú snímky, ktoré GPU nevie čítať priamo. Vtedy sa kopírujú. */
+  /** Some clients deliver frames the GPU cannot read directly. Those are copied. */
   private copyFrames = false;
 
   constructor(gpu: Gpu) {
@@ -81,8 +81,8 @@ export class UpscalePipeline {
   }
 
   /**
-   * `capture` dostane kópiu snímky v pôvodnom rozlíšení, z nej sa počíta pohyb.
-   * Do `times` karta zapíše, kedy so snímkou začala a kedy skončila.
+   * `capture` receives a copy of the frame at its original resolution, motion is computed from it.
+   * The card writes into `times` when it started and finished the frame.
    */
   render(
     video: HTMLVideoElement | VideoFrame,

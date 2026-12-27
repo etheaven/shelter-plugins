@@ -3,14 +3,14 @@ import type { Size } from "./geometry.ts";
 import type { LayerPass } from "./shaders/layer-pass.ts";
 import { FIX_GROUPS, OUTPUT_PIXELS, upscalerPasses, type UpscalerShape, type UpscalerWeights } from "./shaders/upscaler.ts";
 
-/** Jeden výpočtový krok a vrstvy textúry, ktoré zapíše. */
+/** One compute step and the texture layers it writes. */
 interface NetworkStep {
   pipeline: GPUComputePipeline;
   outputs: number[];
   weights: GPUBuffer | null;
 }
 
-/** Zväčšovacia sieť pripravená na GPU, spoločná pre všetky videá. */
+/** An upscaling network ready on the GPU, shared by all videos. */
 export interface UpscalerNetwork {
   shape: UpscalerShape;
   first: NetworkStep[];
@@ -22,17 +22,17 @@ export interface UpscalerNetwork {
 export interface ComputePass {
   pipeline: GPUComputePipeline;
   bindings: GPUBindGroup;
-  /** Počet bodov, ktoré treba spočítať. */
+  /** Number of points to compute. */
   grid: Size;
 }
 
-/** Sieť napojená na jedno video. */
+/** A network connected to one video. */
 export interface NetworkRun {
   passes: ComputePass[];
-  /** Oprava k bikubickému zväčšeniu, vstup pre `COMBINE`. */
+  /** The correction to bicubic upscaling, an input for `COMBINE`. */
   fixes: GPUTexture;
   output: Size;
-  /** Po výpočte snímky odloží jej pamäť pre ďalšiu. */
+  /** After a frame is computed, stores its memory for the next one. */
   remember: (encoder: GPUCommandEncoder) => void;
 }
 

@@ -5,7 +5,7 @@ dist
 .DS_Store
 reference/
 
-# Len pre mňa: poznámky, skripty pre konkrétne počítače, tréning sietí a zábery z cudzích videí
+# Local only: notes, scripts for particular computers, network training and clips from other people's videos
 memory.md
 tools/
 training/

@@ -27,7 +27,7 @@ class FakeDocument extends EventTarget {
 }
 const asDocument = (fake: FakeDocument) => fake as unknown as Document;
 
-test("za živé sa považuje len video s MediaStream a obrazom", () => {
+test("only a video with a MediaStream and a picture counts as live", () => {
   assert.equal(isLiveVideo(video(stream(1))), true);
   assert.equal(isLiveVideo(video(stream(0))), false);
   assert.equal(isLiveVideo(video(null)), false);
@@ -35,7 +35,7 @@ test("za živé sa považuje len video s MediaStream a obrazom", () => {
   assert.equal(isLiveVideo(null), false);
 });
 
-test("nájde existujúce aj neskôr spustené video a po zastavení mlčí", () => {
+test("finds existing and later started videos, and stays quiet once stopped", () => {
   const existing = video(stream(1));
   const later = video(stream(1));
   const fake = new FakeDocument([existing, video(null)]);
@@ -48,7 +48,7 @@ test("nájde existujúce aj neskôr spustené video a po zastavení mlčí", () 
   assert.equal(seen.length, 2);
 });
 
-test("pripojí sa na vyskakovacie okno a po zavretí sa odpojí", () => {
+test("attaches to a popout window and detaches once it closes", () => {
   const main = asDocument(new FakeDocument());
   const popout = { closed: false, document: asDocument(new FakeDocument()) };
   const windows = new Map<string, unknown>();
@@ -78,7 +78,7 @@ test("pripojí sa na vyskakovacie okno a po zavretí sa odpojí", () => {
   assert.equal(listeners.size, 0);
 });
 
-test("funguje aj bez PopoutWindowStore", () => {
+test("works without PopoutWindowStore too", () => {
   let detached = 0;
   watchDocuments(asDocument(new FakeDocument()), undefined, () => () => detached++)();
   assert.equal(detached, 1);

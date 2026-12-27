@@ -1,7 +1,7 @@
-/** Značka z chybových hlásení. Názov si pri nahratí súboru píše každý sám, ten na rozpoznanie nestačí. */
+/** A marker from the error messages. People name a plugin themselves when loading it from a file, so the name is not enough. */
 const MARK = "[stream-upscaler]";
 
-/** Dve kópie by jeden stream spracovali dvakrát. Vráti ostatné spustené kópie tohto pluginu. */
+/** Two copies would process the same stream twice. Returns the other running copies of this plugin. */
 export function otherCopies(
   ownId: string,
   running: readonly string[],

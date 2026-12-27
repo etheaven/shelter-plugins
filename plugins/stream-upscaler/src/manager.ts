@@ -25,15 +25,15 @@ interface CachedNetwork {
   ready: MotionNetwork | null;
 }
 
-/** Stream na začiatku rýchlo mení rozlíšenie, sieť sa pripraví až pre ustálené. */
+/** A stream changes resolution quickly at the start, the network is prepared only once it settles. */
 const STABLE_SOURCE_MS = 1500;
-/** Kartu môže pri prvom meraní zaťažiť niečo iné, napríklad štart hry. Ak vyjde pomalá, pri streame sa zmeria znova. */
+/** Something else, such as a game starting, may load the card during the first measurement. A slow result is measured again during a stream. */
 const RECHECK_MS = [20_000, 120_000];
 
 const loadUpscaler = (file: string, shape: UpscalerShape) =>
   parseUpscalerWeights(new Float16Array(decodeBase64(file)), shape);
 
-/** Drží jedno GPU zariadenie a jedno prekrytie na každé sledované video. */
+/** Holds one GPU device and one overlay for every video being watched. */
 export class UpscaleManager {
   private readonly config: ManagerConfig;
   private readonly overlays = new Map<HTMLVideoElement, StreamOverlay>();
@@ -48,7 +48,7 @@ export class UpscaleManager {
     this.config = config;
   }
 
-  /** Bezpečné volať opakovane pre to isté video. */
+  /** Safe to call repeatedly for the same video. */
   async attach(video: HTMLVideoElement) {
     if (this.stopped || this.overlays.has(video) || this.waiting.has(video)) return;
     this.waiting.add(video);
@@ -64,7 +64,7 @@ export class UpscaleManager {
     }
   }
 
-  /** Či sa práve nič nespracúva. */
+  /** Whether nothing is being processed right now. */
   get isIdle() {
     return this.overlays.size === 0 && this.waiting.size === 0;
   }
@@ -76,7 +76,7 @@ export class UpscaleManager {
   stop() {
     this.stopped = true;
     this.release();
-    this.gpu?.then(({ device }) => device.destroy()).catch(() => {}); // chyba už bola ohlásená v attach
+    this.gpu?.then(({ device }) => device.destroy()).catch(() => {}); // the error was already reported in attach
     this.gpu = null;
   }
 
@@ -93,7 +93,7 @@ export class UpscaleManager {
     });
   }
 
-  /** Vráti pripravenú sieť, inak ju na pozadí začne pripravovať a zatiaľ vráti `null`. */
+  /** Returns the network if it is ready, otherwise starts preparing it in the background and returns `null` for now. */
   private motionNetwork(gpu: Gpu, source: Size): MotionNetwork | null {
     if (this.network && sameSize(this.network.source, source)) return this.network.ready;
     const now = performance.now();
@@ -120,7 +120,7 @@ export class UpscaleManager {
     this.network = null;
   }
 
-  /** Po neúspechu alebo strate GPU sa pri ďalšom videu skúsi otvoriť znova. */
+  /** After a failure or a lost GPU, the next video tries to open it again. */
   private device(): Promise<Gpu> {
     this.gpu ??= openGpu(loadUpscaler(lightWeights, LIGHT_SHAPE)).then(
       (gpu) => {
@@ -139,7 +139,7 @@ export class UpscaleManager {
     return this.gpu;
   }
 
-  /** Podrobná sieť sa pripraví na pozadí, kým stream zväčšuje ľahká. */
+  /** The detailed network is prepared in the background while the light one upscales the stream. */
   private async addDetailedNetwork(gpu: Gpu) {
     const weights = loadUpscaler(detailedWeights, DETAILED_SHAPE);
     gpu.networks.detailed = await buildNetwork(gpu.device, gpu.vendor, weights);
@@ -158,7 +158,7 @@ export class UpscaleManager {
     if (isSlow && this.overlays.size > 0) this.measure(gpu).catch(this.report);
   }
 
-  /** Vypnutie pluginu preruší rozrobené prípravy, to používateľa nezaujíma. */
+  /** Turning the plugin off interrupts unfinished preparation, the user does not care about that. */
   private readonly report = (error: unknown) => {
     if (!this.stopped) this.config.onError(error);
   };

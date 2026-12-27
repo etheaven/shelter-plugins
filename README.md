@@ -1,113 +1,113 @@
-# shelter pluginy
+# shelter plugins
 
-Pluginy pre [shelter](https://shelter.uwu.network/) (mod do Discordu). Projekt vychádza z oficiálnej šablóny [uwu/shelter-template](https://github.com/uwu/shelter-template).
+Plugins for [shelter](https://shelter.uwu.network/), a Discord client mod. The project started from the official [uwu/shelter-template](https://github.com/uwu/shelter-template).
 
-## Rýchly štart
+## Quick start
 
-Legcord načítava shelter vždy, aj keď je v ňom ako mod vybraný len Vencord. Nič ďalšie netreba inštalovať.
+Legcord always loads shelter, even when only Vencord is selected as its mod. Nothing else needs to be installed.
 
 ```sh
 npm i
 npx lune dev plugins/hello-world
 ```
 
-V Discorde: **Nastavenia → Shelter → Settings → Developer Tools → Lune Dev Mode**. Vyskočí zelený toast. Po každom uložení súboru sa plugin sám znova načíta.
+In Discord: **Settings → Shelter → Settings → Developer Tools → Lune Dev Mode**. A green toast appears. The plugin reloads by itself every time you save a file.
 
-Konzola (DevTools) v Legcorde: `Cmd+Option+I`. V nej je celé API pod `shelter`.
+Console (DevTools) in Legcord: `Cmd+Option+I`. The whole API is there under `shelter`.
 
-## Pluginy
+## Plugins
 
 ### Stream Upscaler
 
-Zväčší sledovaný stream cez GPU na rozlíšenie displeja, doostrí ho, vyčistí drobný text a dopočíta medzisnímky (30 → 60 fps). Je pre Legcord aj bežný Discord so shelterom, pre Apple aj NVIDIU, na celú obrazovku aj do samostatného okna.
+Upscales the stream you are watching to your display's resolution on your GPU, sharpens it, cleans up small text and computes in-between frames (30 → 60 fps). Works in Legcord and in regular Discord with shelter, on Apple and NVIDIA, in full screen and in a popout window.
 
-**Inštalácia**
+**Installation**
 
-1. Zapni hardvérovú akceleráciu: Legcord → Settings → Advanced → Hardware acceleration, v bežnom Discorde Nastavenia → Pokročilé. Reštartuj ho.
-2. *Shelter → Settings → Add Plugin*, vlož `https://etheaven.github.io/shelter-plugins/stream-upscaler` a zapni ho. Nové verzie si stiahne sám pri štarte Discordu a každú polhodinu, keď práve nič nepozeráš. Hneď sa dá aktualizovať ikonkou *Check for update* pri plugine, Discord netreba reštartovať.
+1. Turn on hardware acceleration: Legcord → Settings → Advanced → Hardware acceleration, in regular Discord Settings → Advanced. Restart it.
+2. *Shelter → Settings → Add Plugin*, paste `https://etheaven.github.io/shelter-plugins/stream-upscaler` and turn it on. It downloads new versions by itself when Discord starts and every half hour while you are not watching anything. To update right away, use the *Check for update* icon next to the plugin, no Discord restart needed.
 
-**Ovládanie** je priamo na streame. Po spustení sa hore na 8 sekúnd ukáže karta, rozlíšenie a skutočné fps. Keď nad streamom pohneš myšou, pribudnú tlačidlá na vypnutie, porovnanie s pôvodným obrazom a **celú obrazovku** a posuvníky ostrosti a kontrastu. Discord na svojej celej obrazovke nechá dole lištu s účastníkmi a stream má na 1080p monitore len asi 1400 px. Tlačidlo pluginu ho dá naozaj cez celý monitor, späť sa ide klávesom Esc. Skratky: `Ctrl + Alt + U` zapne a vypne, `Ctrl + Alt + P` porovná. Zvyšok je v nastaveniach pluginu, tie však stream na ten čas skryjú.
+**The controls** are on the stream itself. For the first 8 seconds the top of the stream shows your card, the resolution and the real fps. Move the mouse over the stream to get buttons for turning it off, comparing with the original picture and **full screen**, plus sliders for sharpness and contrast. Discord's own full screen keeps the participant bar at the bottom, which leaves the stream only about 1400 px wide on a 1080p monitor. The plugin's button really fills the whole monitor, press Esc to go back. Shortcuts: `Ctrl + Alt + U` turns it on and off, `Ctrl + Alt + P` compares. Everything else is in the plugin settings, but Discord hides the stream while those are open.
 
-**Text.** Sieť kreslí z 720p priamo 1080p, takže písmená sadnú na pixely monitora. Pamätá si predošlé snímky a text, ktorý kompresia pri pohybe pozadia miestami vymaže, si z nich poskladá. Miesta s textom sama spozná a posuvník ostrosti sa ich netýka, inak by písmená zhrubli.
+**Text.** The network draws 1080p directly from 720p, so letters land on the monitor's pixels. It remembers previous frames and uses them to piece together text that compression erases in places while the background moves. It recognises text on its own and the sharpness slider leaves it alone, otherwise the letters would get thicker.
 
-**Merania** na šiestich záberoch z LoL, ktoré sieť nikdy nevidela: 430 riadkov chatu veľkosti 11 až 18 px, 720p30, 2,5 až 4 Mb/s, predvolené nastavenia. Čitateľnosť je podiel písmen, ktoré na 1080p prečíta OCR v macOS.
+**Measurements** on six LoL clips the network has never seen: 430 lines of chat, 11 to 18 px, 720p30, 2.5 to 4 Mb/s, default settings. Readability is the share of characters that the macOS OCR reads at 1080p.
 
-| | Všetok text | 11 až 13 px | 14 až 18 px | Riadky bez chyby |
+| | All text | 11 to 13 px | 14 to 18 px | Lines without a mistake |
 |---|---|---|---|---|
-| Originál v 1080p | 99,4 % | 99,3 % | 99,5 % | 405 |
-| Bez pluginu | 90,7 % | 85,6 % | 94,7 % | 267 |
-| Verzia pred touto sieťou | 92,1 % | 87,3 % | 95,9 % | 247 |
-| Ľahká sieť | 93,6 % | 89,6 % | 96,7 % | 270 |
-| **Podrobná sieť** | **95,7 %** | **92,4 %** | **98,2 %** | **297** |
+| Original in 1080p | 99.4% | 99.3% | 99.5% | 405 |
+| Without the plugin | 90.7% | 85.6% | 94.7% | 267 |
+| Version before this network | 92.1% | 87.3% | 95.9% | 247 |
+| Light network | 93.6% | 89.6% | 96.7% | 270 |
+| **Detailed network** | **95.7%** | **92.4%** | **98.2%** | **297** |
 
-| Čas GPU | Podrobná | Ľahká | Medzisnímka |
+| GPU time | Detailed | Light | In-between frame |
 |---|---|---|---|
-| RTX 4090 | 3,1 ms | 0,7 ms | 4,4 ms |
-| RTX 4060 Ti | 9,3 ms | 2,2 ms | 10,2 ms |
+| RTX 4090 | 3.1 ms | 0.7 ms | 4.4 ms |
+| RTX 4060 Ti | 9.3 ms | 2.2 ms | 10.2 ms |
 
-RTX 4060 Ti drží stream 1080p stabilne 30 → 60 fps s podrobnou sieťou, zaťažená je na 68 %. Na kartách, ktoré ju nestihnú do 17 ms (napríklad Apple M4 Pro), sa použije ľahká. Keď karta prestane stíhať, najprv sa na chvíľu vypnú medzisnímky, text ostane ostrý.
+An RTX 4060 Ti holds a 1080p stream at a steady 30 → 60 fps with the detailed network, at 68% load. Cards that cannot run it within 17 ms (the Apple M4 Pro, for example) use the light one. When the card stops keeping up, frame interpolation is paused first and text stays sharp.
 
-**Po inštalácii a po každej novej verzii** sa pri prvom streame siete najprv preložia pre tvoju kartu. Obraz zatiaľ zväčšuje ľahká sieť, asi po 16 sekundách pribudne 60 fps a asi po 37 podrobná sieť (Ryzen 5 5600G s RTX 4060 Ti). Stav na streame vtedy píše „podrobná sa pripravuje“. Prekladá sa len po pár shaderov naraz, aby Discord ani hra nesekali. Pri ďalších spusteniach Discordu je všetko hotové asi do 9 sekúnd.
+**After installation and after every new version**, the first stream has to compile the networks for your card. Meanwhile the light network does the upscaling, 60 fps arrives after about 16 seconds and the detailed network after about 37 (Ryzen 5 5600G with an RTX 4060 Ti). The status on the stream then says "detailed one is getting ready". Only a few shaders are compiled at a time, so that neither Discord nor your game stutters. After the next Discord starts, everything is ready within about 9 seconds.
 
-**Ako je postavený:** `watcher` nájde živé video, `manager` drží GPU a siete, `overlay` plátno, `panel` a `controls` ovládanie na streame, `network` a `pipeline` zväčšujú, `interpolation/` dopočítava medzisnímky. Siete sú natrénované na záberoch z hier stlačených tak ako v Discorde.
+**How it is built:** `watcher` finds a live video, `manager` holds the GPU and the networks, `overlay` the canvas, `panel` and `controls` the controls on the stream, `network` and `pipeline` upscale, `interpolation/` computes the in-between frames. The networks are trained on game footage compressed the way Discord does it.
 
-## Príkazy
+## Commands
 
-| Čo | Príkaz |
+| What | Command |
 |---|---|
-| Nový plugin | `cd plugins && npx lune init moj-plugin --author etheaven --desc "Čo robí"` |
-| Vývoj s hot reloadom | `npx lune dev plugins/moj-plugin` |
-| Build všetkých do `dist/` | `npx lune ci` |
-| Testy a kontrola typov | `npm test`, `npm run typecheck` |
-| Skúška inštalácie z URL | `npx http-server dist/ --cors`, v shelteri **Add Plugin** → `http://localhost:8080/moj-plugin` |
+| New plugin | `cd plugins && npx lune init my-plugin --author etheaven --desc "What it does"` |
+| Development with hot reload | `npx lune dev plugins/my-plugin` |
+| Build all into `dist/` | `npx lune ci` |
+| Tests and type check | `npm test`, `npm run typecheck` |
+| Try installing from a URL | `npx http-server dist/ --cors`, in shelter **Add Plugin** → `http://localhost:8080/my-plugin` |
 
-## Z čoho sa plugin skladá
+## What a plugin consists of
 
 ```
-plugins/moj-plugin/
+plugins/my-plugin/
   plugin.json   name, author, description
-  index.jsx     alebo .tsx / .js / .ts
+  index.jsx     or .tsx / .js / .ts
 ```
 
-Voliteľné exporty z `index`:
+Optional exports from `index`:
 
-- `onLoad()` sa zavolá po zapnutí. Kód na najvyššej úrovni súboru beží ešte pred ním.
-- `onUnload()` sa zavolá po vypnutí. Netreba, ak všetko ide cez `shelter.plugin.scoped`.
-- `settings` je Solid komponent, zobrazí sa pod ozubeným kolieskom.
+- `onLoad()` is called after the plugin is turned on. Code at the top level of the file runs before it.
+- `onUnload()` is called after it is turned off. Not needed if everything goes through `shelter.plugin.scoped`.
+- `settings` is a Solid component, shown under the cog icon.
 
-UI sa píše v [Solid](https://www.solidjs.com/tutorial/), nie v Reacte. JSX vyzerá rovnako, ale stav sú signály (`count()`), nie hooky.
+The UI is written in [Solid](https://www.solidjs.com/tutorial/), not React. The JSX looks the same, but state is made of signals (`count()`), not hooks.
 
-## API, ktoré budeš používať
+## The API you will use
 
-| API | Na čo |
+| API | What for |
 |---|---|
-| `shelter.plugin.scoped.*` | subscribe, intercept, observeDom, patcher, CSS. Pri vypnutí sa uprace samo |
-| `shelter.plugin.store` | trvalé dáta. Ukladá sa pri zmene kľúča na najvyššej úrovni |
-| `shelter.flux.storesFlat` | dáta Discordu: `UserStore`, `ChannelStore`, `MessageStore`… |
-| `shelter.flux.awaitStore(meno)` | keď store potrebuješ hneď pri štarte |
-| `shelter.http` | požiadavky na Discord API a ich úprava |
-| `shelter.util.getFiber`, `reactFiberWalker` | z HTML prvku získa dáta (správu, používateľa) |
-| `shelter.ui` | hotové komponenty v štýle Discordu, toasty, modály |
+| `shelter.plugin.scoped.*` | subscribe, intercept, observeDom, patcher, CSS. Cleans up by itself when the plugin is turned off |
+| `shelter.plugin.store` | persistent data. Saved when a top-level key changes |
+| `shelter.flux.storesFlat` | Discord's data: `UserStore`, `ChannelStore`, `MessageStore`… |
+| `shelter.flux.awaitStore(name)` | when you need a store right at startup |
+| `shelter.http` | requests to the Discord API and changing them |
+| `shelter.util.getFiber`, `reactFiberWalker` | get data (a message, a user) from an HTML element |
+| `shelter.ui` | ready-made components in Discord's style, toasts, modals |
 
-## Štyri základné vzory
+## Four basic patterns
 
-**1. Reagovať na udalosť**
+**1. React to an event**
 
 ```js
 shelter.plugin.scoped.flux.subscribe("MESSAGE_CREATE", ({ message, channelId }) => {});
 ```
 
-Názvy udalostí zistíš tak, že v Developer Tools zapneš *Log FluxDispatcher events to the console*.
+To find event names, turn on *Log FluxDispatcher events to the console* in Developer Tools.
 
-**2. Zmeniť alebo zablokovať udalosť**
+**2. Change or block an event**
 
 ```js
 shelter.plugin.scoped.flux.intercept((dispatch) => {
-  if (dispatch.type === "TYPING_START") return false; // zablokuje, neuvidíš kto píše
+  if (dispatch.type === "TYPING_START") return false; // blocks it, you won't see who is typing
 });
 ```
 
-**3. Upraviť odosielanú požiadavku**
+**3. Change an outgoing request**
 
 ```js
 shelter.plugin.scoped.http.intercept("post", /\/channels\/\d+\/messages/, (req, send) => {
@@ -116,50 +116,49 @@ shelter.plugin.scoped.http.intercept("post", /\/channels\/\d+\/messages/, (req, 
 });
 ```
 
-**4. Dokresliť niečo do stránky**
+**4. Draw something into the page**
 
 ```js
 const { getFiber, reactFiberWalker } = shelter.util;
 
 function addUsername(el) {
-  el.dataset.mojPlugin = "1"; // aby sa prvok nespracoval dvakrát
+  el.dataset.myPlugin = "1"; // so that the element is not processed twice
   const message = reactFiberWalker(getFiber(el), "message", true)?.pendingProps?.message;
   if (message) el.append(` (${message.author.username})`);
 }
 
 for (const type of ["MESSAGE_CREATE", "CHANNEL_SELECT", "LOAD_MESSAGES_SUCCESS"])
   shelter.plugin.scoped.flux.subscribe(type, () => {
-    const stop = shelter.observeDom("[id^=message-username-]:not([data-moj-plugin])", addUsername);
+    const stop = shelter.observeDom("[id^=message-username-]:not([data-my-plugin])", addUsername);
     setTimeout(stop, 500);
   });
 ```
 
-## Pasce
+## Pitfalls
 
-1. **Nastavenia z prvého spustenia sa stratia.** Hneď po inštalácii je `plugin.store` obyčajný objekt: UI naň nereaguje, zmeny neprežijú reštart a `flushStore()` spadne. Po nainštalovaní plugin raz vypni a zapni. Je to chyba v shelteri (`createStorage` v `packages/shelter/src/plugins.tsx`), overené 26. 12. 2026.
-2. **Dev Mode nemá trvalé dáta.** Po ukončení `lune dev` sa `store` vývojového pluginu zmaže.
-3. **`observeDom` po zrušení nedobehne celú dávku**, hoci to dokumentácia tvrdí. Keď sa naraz zmenia dva rôzne rodičovské prvky, dostaneš len prvý. Preto vzor 4 ruší sledovanie časovačom, nie v callbacku.
-4. **Chyby v oficiálnom návode:** `message.author_id` neexistuje, správne je `message.author.id`. `SwitchItem` má `checked`, `value` je zastarané. `SelectItem` má nadpis v `label` a možnosti sú jeho deti.
-5. **Textový filter v `http.intercept` je presná zhoda** celej URL. Na časť URL použi RegExp.
-6. **Zmena vnútri objektu sa nemusí uložiť.** Dokumentácia pri `store.a.b = 1` radí zavolať `flushStore()`.
-7. **`store` nečítaj v slučke.** Každé čítanie mimo Solidu založí odber, ktorý sa nezruší. Hodnoty si cez `createEffect` skopíruj do obyčajnej premennej.
-8. **NVIDIA a Apple chcú opačné shadery.** Veľa váh priamo v kóde je na NVIDII trikrát rýchlejších, na Apple trikrát pomalších než cez uniform. Vždy merať na oboch.
-9. **Skratky s Ctrl + Alt na slovenskej klávesnici nemusia prísť.** Ak má kombinácia vlastný znak (P je apostrof), Chromium vo Windowse nahlási `AltGraph` a `ctrlKey` aj `altKey` sú `false`. Riešenie je v `plugins/stream-upscaler/src/shortcuts.ts`.
-10. **Neprekrývaj video úplne nepriehľadným plátnom.** Chromium potom video takmer prestane obnovovať. WebGPU plátno nastav na `alphaMode: "premultiplied"`.
+1. **Settings from the first run are lost.** Right after installation `plugin.store` is a plain object: the UI does not react to it, changes do not survive a restart and `flushStore()` throws. After installing a plugin, turn it off and on once. This is a bug in shelter (`createStorage` in `packages/shelter/src/plugins.tsx`), verified on 26 December 2026.
+2. **Dev Mode has no persistent data.** When `lune dev` ends, the `store` of the plugin under development is deleted.
+3. **`observeDom` does not finish the whole batch once cancelled**, although the documentation says it does. When two different parent elements change at once, you get only the first one. That is why pattern 4 stops observing with a timer and not in the callback.
+4. **Mistakes in the official guide:** `message.author_id` does not exist, `message.author.id` is correct. `SwitchItem` has `checked`, `value` is deprecated. `SelectItem` takes its heading in `label` and its options are its children.
+5. **A text filter in `http.intercept` is an exact match** of the whole URL. Use a RegExp to match part of it.
+6. **A change inside an object may not be saved.** For `store.a.b = 1` the documentation recommends calling `flushStore()`.
+7. **Do not read `store` in a loop.** Every read outside Solid creates a subscription that is never removed. Copy the values into a plain variable with `createEffect`.
+8. **NVIDIA and Apple want opposite shaders.** Many weights placed directly in the code are three times faster on NVIDIA and three times slower on Apple than a uniform. Always measure on both.
+9. **Ctrl + Alt shortcuts may not arrive on some keyboards.** If the combination has its own character (on a Slovak keyboard P is an apostrophe), Chromium on Windows reports `AltGraph` and both `ctrlKey` and `altKey` are `false`. The solution is in `plugins/stream-upscaler/src/shortcuts.ts`.
+10. **Do not cover a video with a fully opaque canvas.** Chromium then almost stops updating the video. Set the WebGPU canvas to `alphaMode: "premultiplied"`.
 
-## Zverejnenie
+## Publishing
 
-Každý push do vetvy `main` spustí `.github/workflows/deploy.yml`: skontroluje typy, pustí testy, zbuilduje pluginy a dá ich na GitHub Pages. Treba mať zapnuté *Settings → Pages → Source: GitHub Actions*.
+Every push to `main` runs `.github/workflows/deploy.yml`: it checks types, runs the tests, builds the plugins and puts them on GitHub Pages. *Settings → Pages → Source: GitHub Actions* has to be turned on.
 
-Plugin sa inštaluje z `https://<meno>.github.io/<repo>/moj-plugin` a aktualizuje sa sám pri štarte Discordu. Na hlavnej stránke je zoznam pluginov, kliknutím sa adresa skopíruje.
+A plugin is installed from `https://<name>.github.io/<repo>/my-plugin` and updates itself when Discord starts. The main page lists the plugins, clicking one copies its address.
 
-## Riziká
+## Risks
 
-- Úpravy klienta sú proti podmienkam Discordu. Najrizikovejšie je posielať vlastné požiadavky cez `shelter.http.get/post/…`, tie vyzerajú ako selfbot.
-- Plugin má prístup k celému účtu. Cudzie si pred inštaláciou prečítaj.
+- Client mods are against Discord's terms of service. The riskiest thing is sending your own requests through `shelter.http.get/post/…`, they look like a selfbot.
+- A plugin has access to your whole account. Read other people's plugins before installing them.
 
-## Zdroje
+## Sources
 
-- [Návody](https://shelter.uwu.network/guides/), [API](https://shelter.uwu.network/reference), [UI komponenty](https://shelter.uwu.network/ui)
-- `reference/shelter`: zdrojáky shelteru, dokumentácia je v `packages/shelter-docs/docs`
-- `reference/yellowsink-plugins`: 17 pluginov z tímu shelteru (Yellowsink), dobré na opisovanie
+- [Guides](https://shelter.uwu.network/guides/), [API](https://shelter.uwu.network/reference), [UI components](https://shelter.uwu.network/ui)
+- [shelter source code](https://github.com/uwu/shelter), the documentation is in `packages/shelter-docs/docs`

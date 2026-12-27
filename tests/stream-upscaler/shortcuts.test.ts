@@ -14,7 +14,7 @@ interface Press {
 function setup() {
   const calls: string[] = [];
   const handle = createShortcuts({ KeyP: () => calls.push("P") });
-  /** Vráti, či plugin kláves prevzal, takže sa nenapíše do správy. */
+  /** Returns whether the plugin took the key, so that it is not typed into the message. */
   const press = ({ code, key = "", ctrlKey = false, altKey = false, altGraph = false, repeat = false }: Press) => {
     let prevented = false;
     const getModifierState = (name: string) => name === "AltGraph" && altGraph;
@@ -25,7 +25,7 @@ function setup() {
   return { calls, press };
 }
 
-test("Ctrl + Alt + P na americkej klávesnici a na Macu", () => {
+test("Ctrl + Alt + P on a US keyboard and on a Mac", () => {
   const { calls, press } = setup();
   press({ code: "ControlLeft", key: "Control", ctrlKey: true });
   press({ code: "AltLeft", key: "Alt", ctrlKey: true, altKey: true });
@@ -33,7 +33,7 @@ test("Ctrl + Alt + P na americkej klávesnici a na Macu", () => {
   assert.deepEqual(calls, ["P"]);
 });
 
-test("na slovenskej klávesnici Chromium ohlási Ctrl + Alt + P ako AltGraph", () => {
+test("on a Slovak keyboard Chromium reports Ctrl + Alt + P as AltGraph", () => {
   const { calls, press } = setup();
   press({ code: "ControlLeft", key: "Control", ctrlKey: true });
   press({ code: "AltLeft", key: "Alt", ctrlKey: true, altKey: true });
@@ -41,7 +41,7 @@ test("na slovenskej klávesnici Chromium ohlási Ctrl + Alt + P ako AltGraph", (
   assert.deepEqual(calls, ["P"]);
 });
 
-test("pravý AltGr naďalej píše apostrof", () => {
+test("the right AltGr still types an apostrophe", () => {
   const { calls, press } = setup();
   press({ code: "ControlLeft", key: "Control", ctrlKey: true });
   press({ code: "AltRight", key: "AltGraph", altGraph: true });
@@ -49,7 +49,7 @@ test("pravý AltGr naďalej píše apostrof", () => {
   assert.deepEqual(calls, []);
 });
 
-test("obyčajné písanie, iné klávesy a držaný kláves nič nespustia", () => {
+test("ordinary typing, other keys and a held key trigger nothing", () => {
   const { calls, press } = setup();
   press({ code: "KeyP", key: "p" });
   press({ code: "KeyP", key: "p", ctrlKey: true });

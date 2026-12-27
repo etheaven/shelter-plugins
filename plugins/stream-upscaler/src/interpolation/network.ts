@@ -16,18 +16,18 @@ import {
 } from "./layers.ts";
 import { comparisonShader, compositeShader } from "./composite.ts";
 
-/** Sieť zmenšuje obraz až 128-krát, preto musí byť rozmer jeho násobkom. */
+/** The network shrinks the picture up to 128 times, so its size has to be a multiple of that. */
 const ALIGNMENT = 128;
 /**
- * Pôvodná sieť má päť blokov s mierkami 32, 16, 8, 4 a 1. Bez druhého a s posledným v mierke 2 je o tretinu
- * rýchlejšia, pohyb je horší o 0,5 dB a text o 0,4 dB lepší.
+ * The original network has five blocks at scales 32, 16, 8, 4 and 1. Without the second one and with the last at scale 2
+ * it is a third faster, motion is 0.5 dB worse and text 0.4 dB better.
  */
 const SCALES = [32, 8, 4, 2];
 const WIDTHS = [192, 96, 64, 24];
 const RESIDUAL_LAYERS = 8;
 const ENCODER_GROUPS = 4;
 const BLOCK_OUTPUT_GROUPS = 13;
-/** Priemerný rozdiel posunutých snímok, nad ktorým ide o strih a medzisnímka sa nerobí. */
+/** Average difference of the shifted frames above which it is a cut and no in-between frame is made. */
 const MAX_DISAGREEMENT = 0.06;
 
 export const alignedGrid = ({ width, height }: Grid): Grid => ({
@@ -47,7 +47,7 @@ interface Step {
   workgroups: [number, number, number];
 }
 
-/** Snímka pripravená na interpoláciu: obraz v pôvodnom rozlíšení a jeho príznaky. */
+/** A frame prepared for interpolation: the picture at its original resolution and its features. */
 export interface EncodedFrame {
   image: GPUTexture;
   features: GPUTexture;
@@ -64,7 +64,7 @@ const tiles = ({ width, height }: Grid): [number, number, number] => [Math.ceil(
 const half = ({ width, height }: Grid): Grid => ({ width: width / 2, height: height / 2 });
 const shrink = ({ width, height }: Grid, by: number): Grid => ({ width: width / by, height: height / by });
 
-/** Odhad pohybu medzi dvoma snímkami sieťou RIFE 4.25 lite (hzwer, licencia MIT). */
+/** Estimates motion between two frames with the RIFE 4.25 lite network (hzwer, MIT license). */
 export class MotionNetwork {
   readonly full: Grid;
   private readonly device: GPUDevice;
@@ -72,7 +72,7 @@ export class MotionNetwork {
   private readonly source: Grid;
   private readonly disagreement: GPUBuffer;
   private readonly halfPrecision: boolean;
-  /** NVIDIA počíta malé vrstvy najrýchlejšie, keď sú váhy priamo v kóde. */
+  /** NVIDIA computes small layers fastest when the weights are in the code. */
   private readonly constantWeights: boolean;
   private readonly sampler: GPUSampler;
   private readonly settings: GPUBuffer;
@@ -110,7 +110,7 @@ export class MotionNetwork {
     return network;
   }
 
-  /** `split` je časť obrazu zľava, ktorá sa pri porovnaní nedopočítava. */
+  /** `split` is the share of the picture from the left that is not interpolated during a comparison. */
   configure(split: number) {
     const { width, height } = this.source;
     this.device.queue.writeBuffer(this.settings, 0, new Float32Array([0.5, width, height, split]));
@@ -120,7 +120,7 @@ export class MotionNetwork {
     return this.texture(this.full);
   }
 
-  /** Spočíta príznaky novej snímky. Pri ďalšej dvojici sa použijú znova. */
+  /** Computes the features of a new frame. They are reused for the next pair. */
   encode(encoder: GPUCommandEncoder, { image, features }: EncodedFrame) {
     const pass = encoder.beginComputePass({ label: "rife-encode" });
     const [first, second, third] = this.encoderBuffers;
@@ -135,7 +135,7 @@ export class MotionNetwork {
     pass.end();
   }
 
-  /** Odhadne pohyb v strede medzi snímkami `a` a `b`. */
+  /** Estimates the motion halfway between frames `a` and `b`. */
   estimate(encoder: GPUCommandEncoder, a: EncodedFrame, b: EncodedFrame) {
     this.motionSteps.forEach((steps, i) => {
       const pass = encoder.beginComputePass({ label: `rife-block-${i}` });
@@ -150,7 +150,7 @@ export class MotionNetwork {
     pass.end();
   }
 
-  /** Vykreslí medzisnímku zo zväčšených snímok do `target`. */
+  /** Renders the in-between frame from the upscaled frames into `target`. */
   blend(encoder: GPUCommandEncoder, a: GPUTexture, b: GPUTexture, target: GPUTexture) {
     const { mask } = this.outputs[this.outputs.length - 1];
     const bindings = this.bind(this.composite, [
@@ -300,17 +300,17 @@ export class MotionNetwork {
     return { flow: this.texture(size), mask: this.texture(size), extraA: this.texture(size), extraB: this.texture(size) };
   }
 
-  /** Rovnaký kód použijú viaceré vrstvy, preklad stačí raz. */
+  /** Several layers use the same code, compiling it once is enough. */
   private pipeline(code: string): Promise<GPUComputePipeline> {
     const existing = this.pipelines.get(code);
     if (existing) return existing;
-    // Podrobná sieť sa prekladá dlho, dvojnásobok snímok je hotový skôr a vidno ho viac.
+    // The detailed network takes long to compile. Doubling the frames is ready sooner and is more visible.
     const created = compileCompute(this.device, "rife", code, true);
     this.pipelines.set(code, created);
     return created;
   }
 
-  /** Tvary všetkých vrstiev v poradí, v akom sú váhy uložené v súbore: [vstup, výstup, body jadra]. */
+  /** Shapes of all layers in the order their weights are stored in the file: [input, output, kernel points]. */
   private static layerShapes(): [number, number, number][] {
     const encoder: [number, number, number][] = [[1, 4, 9], [4, 4, 9], [4, 4, 9], [4, 1, 16]];
     const blocks = WIDTHS.flatMap((width, i): [number, number, number][] => {
@@ -328,7 +328,7 @@ export class MotionNetwork {
     let offset = 0;
     const take = (count: number) => {
       const part = values.subarray(offset, offset + count);
-      if (part.length !== count) throw new Error("Súbor s váhami siete má nesprávnu veľkosť");
+      if (part.length !== count) throw new Error("The network weights file has the wrong size");
       offset += count;
       return { part, buffer: this.storage(this.halfPrecision ? part : new Float32Array(part)) };
     };
@@ -341,7 +341,7 @@ export class MotionNetwork {
         values: { weights: weights.part, biases: biases.part },
       };
     });
-    if (offset !== values.length) throw new Error("Súbor s váhami siete má nesprávnu veľkosť");
+    if (offset !== values.length) throw new Error("The network weights file has the wrong size");
     return layers;
   }
 

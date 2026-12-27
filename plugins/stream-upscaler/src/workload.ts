@@ -1,9 +1,9 @@
 const THREADS_PER_SHADER = 4;
 
-/** Preklad všetkých shaderov naraz zaberie celý procesor a okno Discordu by na pár sekúnd zamrzlo. */
+/** Compiling all shaders at once takes the whole processor and would freeze the Discord window for a few seconds. */
 export const shadersAtOnce = (threads: number) => Math.floor(threads / THREADS_PER_SHADER) || 1;
 
-/** Vráti funkciu, ktorá naraz pustí najviac `limit` úloh. Ostatné čakajú v poradí, naliehavé pred ostatnými. */
+/** Returns a function that runs at most `limit` tasks at once. The others wait in order, urgent ones first. */
 export function limitConcurrency(limit: number) {
   const waiting: (() => void)[] = [];
   let running = 0;
@@ -14,18 +14,18 @@ export function limitConcurrency(limit: number) {
       return await job();
     } finally {
       const next = waiting.shift();
-      // Uvoľnené miesto dostane rovno ďalší v poradí.
+      // The next one in line gets the freed slot directly.
       if (next) next();
       else running--;
     }
   };
 }
 
-/** Prípravy, ktoré sa nesmú prekrývať. Preklad medzisnímok by pokazil meranie karty. */
+/** Preparations that must not overlap. Compiling the interpolation shaders would spoil the card measurement. */
 export class Sequence {
   private last: Promise<unknown> = Promise.resolve();
 
-  /** Spustí úlohu, keď skončia všetky predošlé. Chyba príde len tomu, kto ju zadal, ďalšie úlohy idú aj tak. */
+  /** Runs a task once all previous ones have finished. An error reaches only the caller, later tasks run anyway. */
   add<T>(job: () => Promise<T>): Promise<T> {
     const result = this.last.then(job);
     this.last = result.catch(() => {});

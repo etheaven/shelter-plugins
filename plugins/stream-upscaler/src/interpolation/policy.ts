@@ -2,31 +2,31 @@ export type SmoothMode = "off" | "auto" | "max";
 
 interface Conditions {
   mode: SmoothMode;
-  /** Snímky za sekundu, ktoré naozaj prichádzajú. */
+  /** Frames per second that really arrive. */
   sourceRate: number;
   refreshRate: number;
-  /** Čas GPU na jednu snímku vrátane medzisnímky. */
+  /** GPU time per frame, including the in-between frame. */
   milliseconds: number;
   now: number;
 }
 
-/** Pri menej snímkach ide skôr o prezentáciu alebo zaseknutý prenos než o hru. */
+/** With fewer frames it is a presentation or a stuck stream rather than a game. */
 const MIN_SOURCE_RATE = 10;
-/** Automatický režim dopĺňa len streamy, ktoré nemajú 60 snímok. */
+/** Automatic mode only fills in streams that do not have 60 frames. */
 const AUTO_MAX_SOURCE_RATE = 45;
-/** Displej musí vedieť ukázať citeľne viac snímok, než prichádza. */
+/** The display has to be able to show noticeably more frames than arrive. */
 const MIN_GAIN = 1.4;
-/** Koľko z času medzi snímkami smie GPU minúť, aby ostala rezerva pre Discord. */
+/** How much of the time between frames the GPU may use, leaving some for Discord. */
 const MAX_LOAD = 0.88;
 const OVERLOAD_MS = 1500;
 const FIRST_RETRY_MS = 60_000;
 const MAX_RETRY_MS = 600_000;
 
-/** Rozhoduje, či dopočítavať medzisnímky. Keď GPU nestíha, na chvíľu ich vypne, ostrý text má prednosť pred plynulosťou. */
+/** Decides whether to compute in-between frames. When the GPU can't keep up it pauses them, sharp text comes before smoothness. */
 export class SmoothPolicy {
   private overloadedSince: number | null = null;
   private blockedUntil = 0;
-  /** Každý pokus na preťaženej karte obraz na chvíľu trhne, preto sa čas medzi nimi predlžuje. */
+  /** Every attempt on an overloaded card makes the picture stutter, so the time between attempts grows. */
   private retryMs = FIRST_RETRY_MS;
 
   isBlocked(now: number) {
@@ -55,12 +55,12 @@ export class SmoothPolicy {
   }
 }
 
-/** Úsek, z ktorého sa počíta podiel vynechaných snímok. */
+/** The stretch over which the share of skipped frames is computed. */
 const RECORD_MS = 3000;
 const MIN_RECORDED_FRAMES = 30;
 const MAX_SKIPPED_SHARE = 0.25;
 
-/** Keď karta vynecháva snímky aj bez medzisnímok, podrobná sieť si na čas oddýchne a zväčšuje ľahká. */
+/** When the card skips frames even without interpolation, the detailed network rests for a while and the light one takes over. */
 export class NetworkPolicy {
   private frames: { at: number; skipped: boolean }[] = [];
   private restUntil = 0;
@@ -70,7 +70,7 @@ export class NetworkPolicy {
     return now < this.restUntil;
   }
 
-  /** Zapíše snímku, ktorú mala spracovať podrobná sieť. */
+  /** Records a frame that the detailed network was meant to process. */
   record(skipped: boolean, now: number) {
     if (this.isResting(now)) return;
     this.frames = [...this.frames.filter(({ at }) => now - at < RECORD_MS), { at: now, skipped }];

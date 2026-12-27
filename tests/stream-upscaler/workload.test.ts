@@ -4,14 +4,14 @@ import { limitConcurrency, Sequence, shadersAtOnce } from "../../plugins/stream-
 
 const pause = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
-test("preklad shaderov nechá väčšinu procesora voľnú", () => {
+test("compiling shaders leaves most of the processor free", () => {
   assert.equal(shadersAtOnce(12), 3);
   assert.equal(shadersAtOnce(24), 6);
   assert.equal(shadersAtOnce(2), 1);
   assert.equal(shadersAtOnce(NaN), 1);
 });
 
-test("naraz beží najviac povolený počet úloh a všetky dobehnú", async () => {
+test("no more than the allowed number of tasks run at once, and all of them finish", async () => {
   const inTurn = limitConcurrency(3);
   let running = 0;
   let most = 0;
@@ -29,49 +29,49 @@ test("naraz beží najviac povolený počet úloh a všetky dobehnú", async () 
   assert.deepEqual(results, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
 });
 
-test("neúspešná úloha uvoľní miesto ďalšej", async () => {
+test("a failed task frees its slot for the next one", async () => {
   const inTurn = limitConcurrency(1);
   const failed = inTurn(async () => Promise.reject(new Error("shader")));
-  const next = inTurn(async () => "hotovo");
+  const next = inTurn(async () => "done");
   await assert.rejects(failed, /shader/);
-  assert.equal(await next, "hotovo");
+  assert.equal(await next, "done");
 });
 
-test("naliehavá úloha predbehne tie, ktoré ešte čakajú", async () => {
+test("an urgent task overtakes those still waiting", async () => {
   const inTurn = limitConcurrency(1);
   const order: string[] = [];
   const job = (name: string) => async () => void order.push(name);
   await Promise.all([
-    inTurn(job("podrobná 1")),
-    inTurn(job("podrobná 2")),
-    inTurn(job("podrobná 3")),
-    inTurn(job("medzisnímky"), true),
+    inTurn(job("detailed 1")),
+    inTurn(job("detailed 2")),
+    inTurn(job("detailed 3")),
+    inTurn(job("interpolation"), true),
   ]);
-  assert.deepEqual(order, ["podrobná 1", "medzisnímky", "podrobná 2", "podrobná 3"]);
+  assert.deepEqual(order, ["detailed 1", "interpolation", "detailed 2", "detailed 3"]);
 });
 
-test("prípravy sa neprekrývajú, preto preklad medzisnímok nepokazí meranie karty", async () => {
+test("preparations do not overlap, so compiling the interpolation shaders does not spoil the card measurement", async () => {
   const events: string[] = [];
   const sequence = new Sequence();
   const job = (name: string) => async () => {
-    events.push(`${name} začala`);
+    events.push(`${name} started`);
     await pause(2);
-    events.push(`${name} skončila`);
+    events.push(`${name} finished`);
   };
-  sequence.add(job("príprava medzisnímok"));
-  await sequence.add(job("skúška karty"));
+  sequence.add(job("interpolation setup"));
+  await sequence.add(job("card test"));
   assert.deepEqual(events, [
-    "príprava medzisnímok začala",
-    "príprava medzisnímok skončila",
-    "skúška karty začala",
-    "skúška karty skončila",
+    "interpolation setup started",
+    "interpolation setup finished",
+    "card test started",
+    "card test finished",
   ]);
 });
 
-test("chyba prípravy príde tomu, kto ju zadal, a ďalšia ide aj tak", async () => {
+test("a preparation error reaches the caller, and the next one runs anyway", async () => {
   const sequence = new Sequence();
-  const failed = sequence.add(async () => Promise.reject(new Error("nešlo to")));
-  const next = sequence.add(async () => "hotovo");
-  await assert.rejects(failed, /nešlo to/);
-  assert.equal(await next, "hotovo");
+  const failed = sequence.add(async () => Promise.reject(new Error("it failed")));
+  const next = sequence.add(async () => "done");
+  await assert.rejects(failed, /it failed/);
+  assert.equal(await next, "done");
 });

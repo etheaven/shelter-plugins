@@ -1,9 +1,9 @@
 const HEALED_KEY = "storeHealed";
 
 /**
- * Shelter dá pluginu pri prvom spustení obyčajný objekt namiesto trvalého úložiska:
- * zmeny sa neuložia a rozhranie na ne nereaguje. Po jednom reštarte pluginu je už všetko
- * v poriadku, preto ho urobíme sami. Príznak bráni opakovaniu, keby reštart nepomohol.
+ * On the first run shelter gives a plugin a plain object instead of persistent storage:
+ * changes are not saved and the interface does not react to them. After one plugin restart all is
+ * well, so we do that ourselves. The flag prevents a loop in case the restart does not help.
  */
 export function restartIfStoreIsDetached(
   store: Record<string, unknown>,

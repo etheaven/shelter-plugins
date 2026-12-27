@@ -4,19 +4,19 @@ const {
   ui: { Header, HeaderTags, SwitchItem, TextBox, ToastColors, showToast },
 } = shelter;
 
-// Predvolené hodnoty. `store` prežije reštart Discordu.
-store.greeting ??= "Ahoj zo shelteru!";
+// Default values. `store` survives a Discord restart.
+store.greeting ??= "Hello from shelter!";
 store.announceChannel ??= false;
 
 function announceChannel({ channelId }) {
   if (!store.announceChannel) return;
 
-  // Store čítame až tu, pri štarte Discordu ešte nemusí existovať.
+  // Read the store only here, it may not exist yet while Discord is starting.
   const channel = storesFlat.ChannelStore?.getChannel(channelId);
-  showToast({ title: "Kanál", content: channel?.name || "Súkromná správa", duration: 1500 });
+  showToast({ title: "Channel", content: channel?.name || "Direct message", duration: 1500 });
 }
 
-// `scoped` sa pri vypnutí pluginu uprace sám, preto tu nie je onUnload.
+// `scoped` cleans up after itself when the plugin is turned off, so there is no onUnload.
 scoped.flux.subscribe("CHANNEL_SELECT", announceChannel);
 
 export function onLoad() {
@@ -25,14 +25,14 @@ export function onLoad() {
 
 export const settings = () => (
   <>
-    <Header tag={HeaderTags.HeadingSM}>Pozdrav pri zapnutí</Header>
+    <Header tag={HeaderTags.HeadingSM}>Greeting on start</Header>
     <TextBox value={store.greeting} onInput={(value) => (store.greeting = value)} />
     <SwitchItem
       checked={store.announceChannel}
       onChange={(value) => (store.announceChannel = value)}
-      note="Pri prepnutí kanála ukáže toast s jeho názvom."
+      note="Shows a toast with the channel name when you switch channels."
     >
-      Hlásiť prepnutie kanála
+      Announce channel switches
     </SwitchItem>
   </>
 );

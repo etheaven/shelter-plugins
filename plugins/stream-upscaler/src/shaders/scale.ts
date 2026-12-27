@@ -1,7 +1,7 @@
 import { FULLSCREEN_VERTEX, LOAD_CLAMPED } from "./common.ts";
 import { OUTPUT_PIXELS, SCALE } from "./upscaler.ts";
 
-/** Skopíruje snímku z videa do bežnej textúry, prevod z YUV sa tak robí len raz. */
+/** Copies a video frame into a regular texture, so the YUV conversion happens only once. */
 export const COPY_VIDEO = /* wgsl */ `${FULLSCREEN_VERTEX}
 @group(0) @binding(0) var frame: texture_external;
 @fragment fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
@@ -16,7 +16,7 @@ fn catmullRom(x: f32) -> f32 {
   return ((-0.5 * t + 2.5) * t - 4.0) * t + 2.0;
 }`;
 
-/** Výstup siete: bikubické zväčšenie 1,5× plus oprava. Každých 3×3 pixelov má opravu v jednom bode textúry. */
+/** Network output: 1.5× bicubic upscaling plus a correction. Every 3×3 pixels have their correction in one texture point. */
 export const COMBINE = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}${CATMULL_ROM}
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var fixes: texture_2d_array<f32>;
@@ -40,7 +40,7 @@ fn channel(block: vec2i, index: i32) -> f32 { return textureLoad(fixes, block, i
   return vec4f(saturate(color + fix), 1.0 - text);
 }`;
 
-/** Zmenšenie s vyhladením, keď je okno menšie než výstup siete. */
+/** Smooth downscaling, for when the window is smaller than the network's output. */
 export const DOWNSCALE = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}${CATMULL_ROM}
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> outputSize: vec2f;

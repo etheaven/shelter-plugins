@@ -1,7 +1,7 @@
 const SAMPLES = 30;
 const COMMON_RATES = [60, 75, 100, 120, 144, 165, 180, 240, 360];
 
-/** Z časov medzi obnoveniami obrazovky určí najbližšiu bežnú frekvenciu displeja. */
+/** Finds the nearest common display refresh rate from the times between screen refreshes. */
 export function nearestRate(gaps: number[]): number {
   const typical = [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
   const rate = 1000 / typical;
