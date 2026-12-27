@@ -1,3 +1,4 @@
+import { compileCompute } from "./compile.ts";
 import type { Size } from "./geometry.ts";
 import type { LayerPass } from "./shaders/layer-pass.ts";
 import { FIX_GROUPS, OUTPUT_PIXELS, upscalerPasses, type UpscalerShape, type UpscalerWeights } from "./shaders/upscaler.ts";
@@ -50,14 +51,11 @@ function uploadUniform(device: GPUDevice, values: Float16Array | Float32Array): 
 
 export async function buildNetwork(device: GPUDevice, vendor: string, weights: UpscalerWeights): Promise<UpscalerNetwork> {
   const halfPrecision = device.features.has("shader-f16");
-  const step = async ({ code, outputs, uniform }: LayerPass): Promise<NetworkStep> => {
-    const compute = { module: device.createShaderModule({ label: "upscaler", code }) };
-    return {
-      outputs,
-      weights: uniform && uploadUniform(device, halfPrecision ? new Float16Array(uniform) : uniform),
-      pipeline: await device.createComputePipelineAsync({ label: "upscaler", layout: "auto", compute }),
-    };
-  };
+  const step = async ({ code, outputs, uniform }: LayerPass): Promise<NetworkStep> => ({
+    outputs,
+    weights: uniform && uploadUniform(device, halfPrecision ? new Float16Array(uniform) : uniform),
+    pipeline: await compileCompute(device, "upscaler", code),
+  });
   const steps = (passes: LayerPass[]) => Promise.all(passes.map(step));
   const passes = upscalerPasses(weights, { halfPrecision, constantWeights: vendor !== "apple" });
   const [first, fix, memory, ...middle] = await Promise.all([passes.first, passes.fix, passes.memory, ...passes.middle].map(steps));

@@ -1,5 +1,10 @@
 import { formatSize } from "./geometry.ts";
+import type { Gpu } from "./gpu.ts";
 import type { FrameReport } from "./overlay.ts";
+
+/** Karta a čas jednej snímky podrobnou sieťou, napríklad „nvidia lovelace (9.9 ms)“. */
+export const describeGpu = ({ name, milliseconds }: Pick<Gpu, "name" | "milliseconds">) =>
+  milliseconds !== null && Number.isFinite(milliseconds) ? `${name} (${milliseconds.toFixed(1)} ms)` : name;
 
 /** Stav pre človeka, napríklad „nvidia lovelace · podrobná sieť · 1280×720 → 1920×1080 · 30 → 60 fps“. */
 export function describeReport(report: FrameReport): string {

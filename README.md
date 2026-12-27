@@ -47,6 +47,8 @@ Zväčší sledovaný stream cez GPU na rozlíšenie displeja, doostrí ho, vyč
 
 Pri takto zníženom takte drží stream 1080p stabilne 30 → 60 fps s podrobnou sieťou. Na kartách, ktoré ju nestihnú do 17 ms (napríklad Apple M4 Pro), sa použije ľahká. Keď karta prestane stíhať, najprv sa na chvíľu vypnú medzisnímky, text ostane ostrý.
 
+**Po spustení Discordu** sa pri prvom streame siete najprv preložia pre tvoju kartu. Obraz zatiaľ zväčšuje ľahká sieť, asi po 7 sekundách pribudne 60 fps a asi po 20 podrobná sieť (merané s 12 vláknami procesora). Stav na streame vtedy píše „podrobná sa pripravuje“. Prekladá sa len po pár shaderov naraz, aby Discord ani hra nesekali.
+
 **Ako je postavený:** `watcher` nájde živé video, `manager` drží GPU a siete, `overlay` plátno, `panel` a `controls` ovládanie na streame, `network` a `pipeline` zväčšujú, `interpolation/` dopočítava medzisnímky. Siete sú natrénované na záberoch z hier stlačených tak ako v Discorde.
 
 ## Príkazy

@@ -1,25 +1,17 @@
 import type { Gpu } from "./gpu.ts";
-import { buildNetwork } from "./network.ts";
 import { UpscalePipeline, type FrameOptions } from "./pipeline.ts";
-import type { UpscalerWeights } from "./shaders/upscaler.ts";
 
-/** Pri 30 snímkach za sekundu ostane polovica času na medzisnímky a na samotný Discord. */
-const MAX_MILLISECONDS = 17;
-const FRAMES = 12;
 const MIN_ROUNDS = 3;
 /** Karta sa z úsporného režimu prebúdza postupne, tak dlho jej treba dávať prácu. */
 const WAKE_UP_MS = 800;
 const SOURCE = { width: 1280, height: 720 };
 const OUTPUT = { width: 1920, height: 1080 };
 const OPTIONS: FrameOptions = { mode: "ai", detail: "high", sharpness: 0.5, split: 0, vivid: 0 };
+/** Začiatok a koniec v nanosekundách. */
+const TIMES_BYTES = 16;
 
-/** Pripraví podrobnú sieť a zmeria, či ju táto karta stíha. Beží na pozadí, kým stream ide ľahkou. */
-export async function addDetailedNetwork(gpu: Gpu, weights: UpscalerWeights): Promise<number> {
-  gpu.networks.detailed = await buildNetwork(gpu.device, gpu.vendor, weights);
-  const milliseconds = await measure(gpu);
-  gpu.detailedIsFast = milliseconds <= MAX_MILLISECONDS;
-  return milliseconds;
-}
+/** Vykreslí skúšobnú snímku. Do `times` karta zapíše jej začiatok a koniec. */
+type Render = (times?: GPUQuerySet) => void;
 
 /** Čas najrýchlejšieho kola. Prvé bývajú aj niekoľkokrát pomalšie, lebo karta ešte nemá plný takt. */
 export async function fastestRound(run: () => Promise<number>, now = () => performance.now()): Promise<number> {
@@ -29,7 +21,37 @@ export async function fastestRound(run: () => Promise<number>, now = () => perfo
   return best;
 }
 
-async function measure(gpu: Gpu): Promise<number> {
+/** Hodiny na karte. Práca, ktorú popri skúške robí sledovaný stream, sa do nich neráta. */
+async function measureOnGpu(device: GPUDevice, render: Render): Promise<number> {
+  const times = device.createQuerySet({ type: "timestamp", count: 2 });
+  const resolved = device.createBuffer({ size: TIMES_BYTES, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC });
+  const readable = device.createBuffer({ size: TIMES_BYTES, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  const milliseconds = await fastestRound(async () => {
+    render(times);
+    const encoder = device.createCommandEncoder();
+    encoder.resolveQuerySet(times, 0, 2, resolved, 0);
+    encoder.copyBufferToBuffer(resolved, 0, readable, 0, TIMES_BYTES);
+    device.queue.submit([encoder.finish()]);
+    await readable.mapAsync(GPUMapMode.READ);
+    const [started, finished] = new BigUint64Array(readable.getMappedRange().slice(0));
+    readable.unmap();
+    return finished > started ? Number(finished - started) / 1e6 : Infinity;
+  });
+  for (const item of [times, resolved, readable]) item.destroy();
+  return milliseconds;
+}
+
+/** Na karte bez vlastných hodín ostáva čakať, kým je snímka hotová. */
+const measureByWaiting = (device: GPUDevice, render: Render) =>
+  fastestRound(async () => {
+    const started = performance.now();
+    render();
+    await device.queue.onSubmittedWorkDone();
+    return performance.now() - started;
+  });
+
+/** Zmeria, koľko milisekúnd trvá karte jedna snímka podrobnou sieťou. Sieť už musí byť pripravená. */
+export async function measureDetailedNetwork(gpu: Gpu): Promise<number> {
   const { device, canvasFormat } = gpu;
   const target = device.createTexture({
     size: [OUTPUT.width, OUTPUT.height],
@@ -40,12 +62,9 @@ async function measure(gpu: Gpu): Promise<number> {
   image.getContext("2d")!.fillRect(0, 0, SOURCE.width, SOURCE.height);
   const frame = new VideoFrame(image, { timestamp: 0 });
   const pipeline = new UpscalePipeline(gpu);
-  const milliseconds = await fastestRound(async () => {
-    const started = performance.now();
-    for (let i = 0; i < FRAMES; i++) pipeline.render(frame, SOURCE, target, OPTIONS);
-    await device.queue.onSubmittedWorkDone();
-    return (performance.now() - started) / FRAMES;
-  });
+  const render: Render = (times) => pipeline.render(frame, SOURCE, target, OPTIONS, undefined, times);
+  const onGpu = device.features.has("timestamp-query") ? await measureOnGpu(device, render) : Infinity;
+  const milliseconds = Number.isFinite(onGpu) ? onGpu : await measureByWaiting(device, render);
   frame.close();
   target.destroy();
   pipeline.dispose();

@@ -1,5 +1,5 @@
 import { sameSize, type Size } from "./geometry.ts";
-import { WORK_FORMAT, type Gpu } from "./gpu.ts";
+import { keepsUp, WORK_FORMAT, type Gpu } from "./gpu.ts";
 import { connectNetwork, type Bind, type CreateTexture, type NetworkRun, type UpscalerNetwork } from "./network.ts";
 
 export type Mode = "ai" | "fsr";
@@ -21,6 +21,7 @@ interface DrawPass {
   pipeline: GPURenderPipeline;
   bindings: GPUBindGroup;
   target: GPUTextureView;
+  timestampWrites?: GPURenderPassTimestampWrites;
 }
 
 interface Chain {
@@ -35,6 +36,21 @@ interface Chain {
   sharpenBindings: GPUBindGroup;
   textures: GPUTexture[];
   sizeBuffer: GPUBuffer;
+}
+
+type NetworkChoice = Pick<Gpu, "networks" | "milliseconds">;
+
+function pickNetwork(gpu: NetworkChoice, detail: Detail): UpscalerNetwork {
+  const wanted = detail === "high" || (detail === "auto" && keepsUp(gpu));
+  return (wanted && gpu.networks.detailed) || gpu.networks.light;
+}
+
+/** Čím sa pri týchto nastaveniach zväčšuje. */
+export function methodName(gpu: NetworkChoice, { mode, detail }: Pick<FrameOptions, "mode" | "detail">): string {
+  if (mode === "fsr") return "FSR";
+  if (pickNetwork(gpu, detail) === gpu.networks.detailed) return "podrobná sieť";
+  const isPreparing = detail !== "light" && gpu.milliseconds === null;
+  return isPreparing ? "ľahká sieť, podrobná sa pripravuje" : "ľahká sieť";
 }
 
 const WORKGROUP = 8;
@@ -57,26 +73,28 @@ export class UpscalePipeline {
   }
 
   usesDetailedNetwork({ mode, detail }: FrameOptions): boolean {
-    return mode === "ai" && this.pickNetwork(detail) === this.gpu.networks.detailed;
+    return mode === "ai" && pickNetwork(this.gpu, detail) === this.gpu.networks.detailed;
   }
 
-  /** Čím sa pri týchto nastaveniach zväčšuje. */
   method(options: FrameOptions): string {
-    if (options.mode === "fsr") return "FSR";
-    return this.usesDetailedNetwork(options) ? "podrobná sieť" : "ľahká sieť";
+    return methodName(this.gpu, options);
   }
 
-  /** `capture` dostane kópiu snímky v pôvodnom rozlíšení, z nej sa počíta pohyb. */
+  /**
+   * `capture` dostane kópiu snímky v pôvodnom rozlíšení, z nej sa počíta pohyb.
+   * Do `times` karta zapíše, kedy so snímkou začala a kedy skončila.
+   */
   render(
     video: HTMLVideoElement | VideoFrame,
     source: Size,
     target: GPUTexture,
     options: FrameOptions,
     capture?: GPUTexture,
+    times?: GPUQuerySet,
   ) {
     const { device, programs } = this.gpu;
     const output = { width: target.width, height: target.height };
-    const chain = this.prepare(source, output, options.mode === "ai" ? this.pickNetwork(options.detail) : null);
+    const chain = this.prepare(source, output, options.mode === "ai" ? pickNetwork(this.gpu, options.detail) : null);
     device.queue.writeBuffer(
       this.settings,
       0,
@@ -84,7 +102,7 @@ export class UpscalePipeline {
     );
 
     const encoder = device.createCommandEncoder();
-    this.loadFrame(encoder, video, source, chain.frame);
+    this.loadFrame(encoder, video, source, chain.frame, times && { querySet: times, beginningOfPassWriteIndex: 0 });
     if (capture) encoder.copyTextureToTexture({ texture: chain.frame }, { texture: capture }, [source.width, source.height]);
     if (chain.run) this.compute(encoder, chain.run);
     for (const pass of chain.passes) this.draw(encoder, pass);
@@ -92,11 +110,18 @@ export class UpscalePipeline {
       pipeline: programs.sharpen,
       bindings: chain.sharpenBindings,
       target: target.createView(),
+      timestampWrites: times && { querySet: times, endOfPassWriteIndex: 1 },
     });
     device.queue.submit([encoder.finish()]);
   }
 
-  private loadFrame(encoder: GPUCommandEncoder, video: HTMLVideoElement | VideoFrame, source: Size, frame: GPUTexture) {
+  private loadFrame(
+    encoder: GPUCommandEncoder,
+    video: HTMLVideoElement | VideoFrame,
+    source: Size,
+    frame: GPUTexture,
+    timestampWrites?: GPURenderPassTimestampWrites,
+  ) {
     const { device, programs } = this.gpu;
     if (this.copyFrames) {
       device.queue.copyExternalImageToTexture({ source: video }, { texture: frame }, [source.width, source.height]);
@@ -104,7 +129,7 @@ export class UpscalePipeline {
     }
     try {
       const bindings = this.bind(programs.copyVideo, [device.importExternalTexture({ source: video })]);
-      this.draw(encoder, { pipeline: programs.copyVideo, bindings, target: frame.createView() });
+      this.draw(encoder, { pipeline: programs.copyVideo, bindings, target: frame.createView(), timestampWrites });
     } catch {
       this.copyFrames = true;
       this.loadFrame(encoder, video, source, frame);
@@ -120,12 +145,6 @@ export class UpscalePipeline {
     this.chain?.textures.forEach((texture) => texture.destroy());
     this.chain?.sizeBuffer.destroy();
     this.chain = null;
-  }
-
-  private pickNetwork(detail: Detail): UpscalerNetwork {
-    const { networks, detailedIsFast } = this.gpu;
-    const wanted = detail === "high" || (detail === "auto" && detailedIsFast);
-    return (wanted && networks.detailed) || networks.light;
   }
 
   private prepare(source: Size, output: Size, network: UpscalerNetwork | null): Chain {
@@ -185,8 +204,9 @@ export class UpscalePipeline {
       entries: resources.map((resource, binding) => ({ binding, resource })),
     });
 
-  private draw(encoder: GPUCommandEncoder, { pipeline, bindings, target }: DrawPass) {
+  private draw(encoder: GPUCommandEncoder, { pipeline, bindings, target, timestampWrites }: DrawPass) {
     const pass = encoder.beginRenderPass({
+      timestampWrites,
       colorAttachments: [{ view: target, loadOp: "clear", storeOp: "store" }],
     });
     pass.setPipeline(pipeline);

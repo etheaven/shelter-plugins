@@ -1,3 +1,4 @@
+import { compileCompute } from "../compile.ts";
 import { WORK_FORMAT, type Gpu } from "../gpu.ts";
 import {
   type Activation,
@@ -303,10 +304,8 @@ export class MotionNetwork {
   private pipeline(code: string): Promise<GPUComputePipeline> {
     const existing = this.pipelines.get(code);
     if (existing) return existing;
-    const created = this.device.createComputePipelineAsync({
-      layout: "auto",
-      compute: { module: this.device.createShaderModule({ code }) },
-    });
+    // Podrobná sieť sa prekladá dlho, dvojnásobok snímok je hotový skôr a vidno ho viac.
+    const created = compileCompute(this.device, "rife", code, true);
     this.pipelines.set(code, created);
     return created;
   }

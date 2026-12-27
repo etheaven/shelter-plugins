@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeReport } from "../../plugins/stream-upscaler/src/describe.ts";
+import { describeGpu, describeReport } from "../../plugins/stream-upscaler/src/describe.ts";
 import type { FrameReport } from "../../plugins/stream-upscaler/src/overlay.ts";
 
 const report: FrameReport = {
@@ -23,4 +23,9 @@ test("pri porovnaní povie, ktorá strana je ktorá, a problémy pridá na konie
   const text = describeReport({ ...report, compared: true, skipped: 4, overloaded: true });
   assert.match(text, /^Vľavo pôvodný obraz, vpravo upscalovaný · nvidia/);
   assert.match(text, /vynechané 4 · GPU nestíha, medzisnímky sú na chvíľu vypnuté$/);
+});
+
+test("karta má pri mene čas, až keď je zmeraný", () => {
+  assert.equal(describeGpu({ name: "nvidia lovelace", milliseconds: null }), "nvidia lovelace");
+  assert.equal(describeGpu({ name: "nvidia lovelace", milliseconds: 9.94 }), "nvidia lovelace (9.9 ms)");
 });

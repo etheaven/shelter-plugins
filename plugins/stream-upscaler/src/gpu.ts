@@ -23,16 +23,26 @@ export interface Gpu {
   programs: Programs;
   /** Ľahká sieť je vždy, podrobná až keď sa pripraví. */
   networks: { light: UpscalerNetwork; detailed: UpscalerNetwork | null };
-  /** Či podrobná sieť na tejto karte stíha v reálnom čase. */
-  detailedIsFast: boolean;
+  /** Koľko milisekúnd trvá jedna snímka podrobnou sieťou. `null`, kým to nie je zmerané, nekonečno, keď sa nepripravila. */
+  milliseconds: number | null;
 }
+
+/** Pri 30 snímkach za sekundu ostane polovica času na medzisnímky a na samotný Discord. */
+const MAX_MILLISECONDS = 17;
+
+/** Či podrobná sieť na tejto karte stíha v reálnom čase. */
+export const keepsUp = ({ milliseconds }: Pick<Gpu, "milliseconds">) =>
+  milliseconds !== null && milliseconds <= MAX_MILLISECONDS;
+
+/** Výpočty s polovičnou presnosťou sú rýchlejšie, časové značky treba na meranie karty. */
+const USEFUL_FEATURES: GPUFeatureName[] = ["shader-f16", "timestamp-query"];
 
 export class GpuUnavailableError extends Error {}
 
 async function requestDevice(): Promise<Pick<Gpu, "device" | "name" | "vendor">> {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
   if (!adapter || adapter.info?.isFallbackAdapter) throw new GpuUnavailableError("WebGPU adapter nie je dostupný");
-  const requiredFeatures: GPUFeatureName[] = adapter.features.has("shader-f16") ? ["shader-f16"] : [];
+  const requiredFeatures = USEFUL_FEATURES.filter((feature) => adapter.features.has(feature));
   const { vendor, architecture } = adapter.info;
   const device = await adapter.requestDevice({ label: "stream-upscaler", requiredFeatures });
   return { device, vendor, name: `${vendor} ${architecture}`.trim() };
@@ -73,6 +83,6 @@ export async function openGpu(lightWeights: UpscalerWeights): Promise<Gpu> {
     sampler: device.createSampler({ magFilter: "linear", minFilter: "linear" }),
     programs,
     networks: { light, detailed: null },
-    detailedIsFast: false,
+    milliseconds: null,
   };
 }

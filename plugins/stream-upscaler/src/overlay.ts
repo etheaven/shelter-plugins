@@ -1,4 +1,4 @@
-import { describeReport } from "./describe.ts";
+import { describeGpu, describeReport } from "./describe.ts";
 import { FrameRate } from "./frame-rate.ts";
 import { Fullscreen } from "./fullscreen.ts";
 import { centeredCorner, planOutput, type Size } from "./geometry.ts";
@@ -159,7 +159,7 @@ export class StreamOverlay {
 
     this.place(output);
     this.report = {
-      gpu: this.config.gpu.name,
+      gpu: describeGpu(this.config.gpu),
       method: enlarge ? this.pipeline.method(settings) : "len doostrenie",
       source,
       output,
