@@ -1,13 +1,12 @@
-import type { Gpu } from "./gpu.ts";
+import { MEASURED_FRAME, type Gpu } from "./gpu.ts";
 import type { UpscalerNetwork } from "./network.ts";
 import { UpscalePipeline, type FrameOptions } from "./pipeline.ts";
 
 const MIN_ROUNDS = 3;
 /** The card wakes from its power-saving state gradually, this is how long it has to be kept busy. */
 const WAKE_UP_MS = 800;
-const SOURCE = { width: 1280, height: 720 };
 const OUTPUT = { width: 1920, height: 1080 };
-const OPTIONS: FrameOptions = { mode: "ai", detail: "light", sharpness: 0.5, split: 0, vivid: 0 };
+const OPTIONS: FrameOptions = { mode: "ai", sharpness: 0.5, split: 0, vivid: 0 };
 /** Start and end in nanoseconds. */
 const TIMES_BYTES = 16;
 
@@ -59,12 +58,11 @@ export async function measureNetwork(gpu: Gpu, network: UpscalerNetwork): Promis
     format: canvasFormat,
     usage: GPUTextureUsage.RENDER_ATTACHMENT,
   });
-  const image = new OffscreenCanvas(SOURCE.width, SOURCE.height);
-  image.getContext("2d")!.fillRect(0, 0, SOURCE.width, SOURCE.height);
+  const image = new OffscreenCanvas(MEASURED_FRAME.width, MEASURED_FRAME.height);
+  image.getContext("2d")!.fillRect(0, 0, MEASURED_FRAME.width, MEASURED_FRAME.height);
   const frame = new VideoFrame(image, { timestamp: 0 });
-  // The pipeline is offered only the measured network, so it has to use it.
-  const pipeline = new UpscalePipeline({ ...gpu, networks: { light: network, medium: null, detailed: null } });
-  const render: Render = (times) => pipeline.render(frame, SOURCE, target, OPTIONS, undefined, times);
+  const pipeline = new UpscalePipeline({ ...gpu, network });
+  const render: Render = (times) => pipeline.render(frame, MEASURED_FRAME, target, OPTIONS, undefined, times);
   const onGpu = device.features.has("timestamp-query") ? await measureOnGpu(device, render) : Infinity;
   const milliseconds = Number.isFinite(onGpu) ? onGpu : await measureByWaiting(device, render);
   frame.close();

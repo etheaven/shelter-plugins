@@ -1,15 +1,13 @@
 import { sameSize, type Size } from "./geometry.ts";
 import { decodeBase64 } from "./base64.ts";
 import { measureNetwork } from "./benchmark.ts";
-import { keepsUp, openGpu, preparationOrder, type BetterNetwork, type Gpu } from "./gpu.ts";
+import { keepsUp, openGpu, type Gpu } from "./gpu.ts";
 import { MotionNetwork } from "./interpolation/network.ts";
 import motionWeights from "./interpolation/rife.bin";
 import { buildNetwork } from "./network.ts";
-import { DETAILED_SHAPE, LIGHT_SHAPE, MEDIUM_SHAPE } from "./network-shapes.ts";
-import detailedWeights from "./shaders/upscaler-detailed.bin";
-import lightWeights from "./shaders/upscaler-light.bin";
-import mediumWeights from "./shaders/upscaler-medium.bin";
-import { parseUpscalerWeights, type UpscalerShape } from "./shaders/upscaler.ts";
+import appleNetwork from "./shaders/upscaler-apple.bin";
+import desktopNetwork from "./shaders/upscaler-desktop.bin";
+import { parseWeights } from "./shaders/weights.ts";
 import { StreamOverlay, type FrameReport, type OverlayOptions } from "./overlay.ts";
 import type { MountPanel } from "./panel.ts";
 import { Sequence } from "./workload.ts";
@@ -31,13 +29,11 @@ const STABLE_SOURCE_MS = 1500;
 /** Something else, such as a game starting, may load the card during the first measurement. A slow result is measured again during a stream. */
 const RECHECK_MS = [20_000, 120_000];
 
-const NETWORK_FILES: Record<BetterNetwork, { weights: string; shape: UpscalerShape }> = {
-  medium: { weights: mediumWeights, shape: MEDIUM_SHAPE },
-  detailed: { weights: detailedWeights, shape: DETAILED_SHAPE },
-};
-
-const loadUpscaler = (file: string, shape: UpscalerShape) =>
-  parseUpscalerWeights(new Float16Array(decodeBase64(file)), shape);
+/**
+ * Apple chips multiply more slowly than desktop graphics cards, but reading and writing textures costs them less.
+ * So they have a network of their own, with fewer weights.
+ */
+const networkFor = (vendor: string) => (vendor === "apple" ? appleNetwork : desktopNetwork);
 
 /** Holds one GPU device and one overlay for every video being watched. */
 export class UpscaleManager {
@@ -128,9 +124,9 @@ export class UpscaleManager {
 
   /** After a failure or a lost GPU, the next video tries to open it again. */
   private device(): Promise<Gpu> {
-    this.gpu ??= openGpu(loadUpscaler(lightWeights, LIGHT_SHAPE)).then(
+    this.gpu ??= openGpu().then(
       (gpu) => {
-        this.addBetterNetworks(gpu);
+        this.addNetwork(gpu);
         gpu.device.lost.then(() => this.recover());
         return gpu;
       },
@@ -142,14 +138,22 @@ export class UpscaleManager {
     return this.gpu;
   }
 
-  /** Better networks are prepared in the background while the light one upscales the stream. */
-  private async addBetterNetworks(gpu: Gpu) {
-    for (const name of preparationOrder(gpu.vendor)) {
-      if (keepsUp(gpu.milliseconds.detailed) || !(await this.isCurrent(gpu))) return;
-      gpu.preparing = name;
-      await this.addNetwork(gpu, name);
-      gpu.preparing = null;
+  /** The network is prepared in the background while FSR upscales the stream. */
+  private async addNetwork(gpu: Gpu) {
+    try {
+      const weights = parseWeights(decodeBase64(networkFor(gpu.vendor)));
+      gpu.network = await buildNetwork(gpu.device, gpu.vendor, weights);
+      await this.measure(gpu);
+    } catch (error) {
+      gpu.milliseconds = Infinity;
+      this.report(error);
     }
+  }
+
+  private measure(gpu: Gpu) {
+    return this.preparations.add(async () => {
+      if (gpu.network && (await this.isCurrent(gpu))) gpu.milliseconds = await measureNetwork(gpu, gpu.network);
+    });
   }
 
   /** Not once the plugin is turned off or the GPU was lost and opened again. */
@@ -158,30 +162,9 @@ export class UpscaleManager {
     return !this.stopped && current === gpu;
   }
 
-  private async addNetwork(gpu: Gpu, name: BetterNetwork) {
-    const { weights, shape } = NETWORK_FILES[name];
-    try {
-      gpu.networks[name] = await buildNetwork(gpu.device, gpu.vendor, loadUpscaler(weights, shape));
-      await this.measure(gpu, name);
-    } catch (error) {
-      gpu.milliseconds[name] = Infinity;
-      this.report(error);
-    }
-  }
-
-  private measure(gpu: Gpu, name: BetterNetwork) {
-    return this.preparations.add(async () => {
-      const network = gpu.networks[name];
-      if (network && (await this.isCurrent(gpu))) gpu.milliseconds[name] = await measureNetwork(gpu, network);
-    });
-  }
-
   private recheck(gpu: Gpu) {
-    if (this.overlays.size === 0) return;
-    for (const name of preparationOrder(gpu.vendor)) {
-      const milliseconds = gpu.milliseconds[name];
-      if (milliseconds !== null && !keepsUp(milliseconds)) this.measure(gpu, name).catch(this.report);
-    }
+    if (this.overlays.size === 0 || gpu.milliseconds === null || keepsUp(gpu.milliseconds)) return;
+    this.measure(gpu).catch(this.report);
   }
 
   /** Turning the plugin off interrupts unfinished preparation, the user does not care about that. */

@@ -9,14 +9,13 @@ import type { SmoothMode } from "./src/interpolation/policy.ts";
 import type { FrameReport, OverlayOptions } from "./src/overlay.ts";
 import type { MountPanel } from "./src/panel.ts";
 import { restartIfStoreIsDetached } from "./src/persistence.ts";
-import type { Detail, Mode } from "./src/pipeline.ts";
+import type { Mode } from "./src/pipeline.ts";
 import { updateWhenIdle } from "./src/self-update.ts";
 import { createShortcuts } from "./src/shortcuts.ts";
 import { watchDocuments, watchLiveVideos, type PopoutWindows } from "./src/watcher.ts";
 
 interface Settings extends ControlSettings {
   mode: Mode;
-  detail: Detail;
   smooth: SmoothMode;
 }
 
@@ -35,7 +34,6 @@ const REPORT_INTERVAL_MS = 500;
 const DEFAULTS: Settings = {
   enabled: true,
   mode: "ai",
-  detail: "auto",
   smooth: "auto",
   sharpness: 90,
   vivid: 40,
@@ -56,7 +54,6 @@ function readOptions(): OverlayOptions | null {
   if (!store.enabled) return null;
   return {
     mode: store.mode,
-    detail: store.detail,
     smooth: store.smooth,
     sharpness: store.sharpness / 100,
     vivid: store.vivid / 100,
@@ -195,16 +192,6 @@ export const settings = () => (
       >
         <SelectOption value="ai">Neural network</SelectOption>
         <SelectOption value="fsr">AMD FSR 1.0</SelectOption>
-      </SelectItem>
-      <SelectItem
-        label="Network quality"
-        value={store.detail}
-        onChange={(value) => (store.detail = value as Detail)}
-        note="Automatic measures your graphics card and picks the best network it can keep up with."
-      >
-        <SelectOption value="auto">Automatic</SelectOption>
-        <SelectOption value="high">Detailed: most readable text</SelectOption>
-        <SelectOption value="light">Light</SelectOption>
       </SelectItem>
       <SelectItem
         label="Smoothness (frame interpolation)"

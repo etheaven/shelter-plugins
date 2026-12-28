@@ -1,21 +1,16 @@
-import { buildNetwork, type UpscalerNetwork } from "./network.ts";
-import { EASU, SHARPEN } from "./shaders/fsr.ts";
+import type { Size } from "./geometry.ts";
+import type { UpscalerNetwork } from "./network.ts";
+import { EASU, SHARPEN, SURROUNDINGS } from "./shaders/fsr.ts";
 import { COMBINE, COPY_VIDEO, DOWNSCALE } from "./shaders/scale.ts";
-import type { UpscalerWeights } from "./shaders/upscaler.ts";
 
 export const WORK_FORMAT: GPUTextureFormat = "rgba16float";
-
-/** Networks that draw better than the light one but not every card keeps up with them. */
-export type BetterNetwork = "medium" | "detailed";
-
-/** Milliseconds per frame. `null` until measured, infinity if the network could not be prepared. */
-export type Milliseconds = Record<BetterNetwork, number | null>;
 
 export interface Programs {
   copyVideo: GPURenderPipeline;
   combine: GPURenderPipeline;
   downscale: GPURenderPipeline;
   easu: GPURenderPipeline;
+  surroundings: GPURenderPipeline;
   sharpen: GPURenderPipeline;
 }
 
@@ -27,30 +22,25 @@ export interface Gpu {
   canvasFormat: GPUTextureFormat;
   sampler: GPUSampler;
   programs: Programs;
-  /** The light network is always there, a better one only once it is ready. */
-  networks: { light: UpscalerNetwork } & Record<BetterNetwork, UpscalerNetwork | null>;
-  milliseconds: Milliseconds;
-  /** The better network that is being compiled and measured right now. */
-  preparing: BetterNetwork | null;
+  /** The upscaling network, `null` until it is compiled. FSR takes over in the meantime. */
+  network: UpscalerNetwork | null;
+  /** Time of one 720p frame with the network. `null` until measured, infinity if the network could not be prepared. */
+  milliseconds: number | null;
 }
 
-/** At 30 frames per second this leaves half the time for the in-between frames and for Discord itself. */
+/** The frame on which the network is measured. */
+export const MEASURED_FRAME: Size = { width: 1280, height: 720 };
+/** Half the time between frames at 30 per second. The rest is for the in-between frames and for Discord itself. */
 const MAX_MILLISECONDS = 17;
+/** Streams with more frames get no in-between ones, so the network may take a larger share of the time. */
+const MAX_MILLISECONDS_FAST = 12;
+const FAST_RATE = 45;
 
-/** Whether a card with this time per frame can run the network in real time. */
-export const keepsUp = (milliseconds: number | null) => milliseconds !== null && milliseconds <= MAX_MILLISECONDS;
-
-/**
- * Apple chips compile the detailed network slowly and only the fastest ones keep up with it, so the medium one comes first there.
- * Other cards usually keep up with the detailed one and the medium one is only their fallback.
- */
-export const preparationOrder = (vendor: string): BetterNetwork[] =>
-  vendor === "apple" ? ["medium", "detailed"] : ["detailed", "medium"];
-
-/** The best network the card can run in real time, `null` for the light one. */
-export function bestNetwork({ medium, detailed }: Milliseconds): BetterNetwork | null {
-  if (keepsUp(detailed)) return "detailed";
-  return keepsUp(medium) ? "medium" : null;
+/** Whether a card with this time per 720p frame can run the network in real time on a stream like this. */
+export function keepsUp(milliseconds: number | null, { width, height }: Size = MEASURED_FRAME, rate = 30): boolean {
+  if (milliseconds === null) return false;
+  const share = (width * height) / (MEASURED_FRAME.width * MEASURED_FRAME.height);
+  return milliseconds * share <= (rate > FAST_RATE ? MAX_MILLISECONDS_FAST : MAX_MILLISECONDS);
 }
 
 /** Half precision computes faster, timestamps are needed to measure the card. */
@@ -77,23 +67,21 @@ async function buildPrograms(device: GPUDevice, canvasFormat: GPUTextureFormat):
       fragment: { module, targets: [{ format }] },
     });
   };
-  const [copyVideo, combine, downscale, easu, sharpen] = await Promise.all([
+  const [copyVideo, combine, downscale, easu, surroundings, sharpen] = await Promise.all([
     render("copy-video", COPY_VIDEO),
     render("combine", COMBINE),
     render("downscale", DOWNSCALE),
     render("easu", EASU),
+    render("surroundings", SURROUNDINGS),
     render("sharpen", SHARPEN, canvasFormat),
   ]);
-  return { copyVideo, combine, downscale, easu, sharpen };
+  return { copyVideo, combine, downscale, easu, surroundings, sharpen };
 }
 
-export async function openGpu(lightWeights: UpscalerWeights): Promise<Gpu> {
+export async function openGpu(): Promise<Gpu> {
   const { device, name, vendor } = await requestDevice();
   const canvasFormat = navigator.gpu.getPreferredCanvasFormat();
-  const [programs, light] = await Promise.all([
-    buildPrograms(device, canvasFormat),
-    buildNetwork(device, vendor, lightWeights),
-  ]);
+  const programs = await buildPrograms(device, canvasFormat);
   return {
     name,
     vendor,
@@ -101,8 +89,7 @@ export async function openGpu(lightWeights: UpscalerWeights): Promise<Gpu> {
     canvasFormat,
     sampler: device.createSampler({ magFilter: "linear", minFilter: "linear" }),
     programs,
-    networks: { light, medium: null, detailed: null },
-    milliseconds: { medium: null, detailed: null },
-    preparing: null,
+    network: null,
+    milliseconds: null,
   };
 }

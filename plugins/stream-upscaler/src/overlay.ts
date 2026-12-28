@@ -2,12 +2,12 @@ import { describeGpu, describeReport } from "./describe.ts";
 import { FrameRate } from "./frame-rate.ts";
 import { Fullscreen } from "./fullscreen.ts";
 import { centeredCorner, planOutput, type Size } from "./geometry.ts";
-import type { Gpu } from "./gpu.ts";
+import { keepsUp, type Gpu } from "./gpu.ts";
 import type { MotionNetwork } from "./interpolation/network.ts";
 import { NetworkPolicy, SmoothPolicy, type SmoothMode } from "./interpolation/policy.ts";
 import { SmoothStream } from "./interpolation/smooth-stream.ts";
 import { StreamPanel, type MountPanel } from "./panel.ts";
-import { UpscalePipeline, type FrameOptions } from "./pipeline.ts";
+import { methodName, UpscalePipeline, type FrameOptions } from "./pipeline.ts";
 import { measureRefreshRate } from "./refresh-rate.ts";
 
 export interface OverlayOptions extends FrameOptions {
@@ -149,9 +149,9 @@ export class StreamOverlay {
     const plan = this.plan(source);
     if (!plan) return this.hide(TOO_SMALL_TEXT);
     const { output, enlarge } = plan;
-    const settings = this.adjust(active, enlarge, now);
+    const settings = this.adjust(active, enlarge, source, sourceRate, now);
     const skip = this.inFlight >= MAX_FRAMES_IN_FLIGHT;
-    if (!this.smooth && this.pipeline.usesBetterNetwork(settings)) this.networkPolicy.record(skip, now);
+    if (!this.smooth && settings.mode === "ai") this.networkPolicy.record(skip, now);
     if (skip) {
       this.skipped++;
       return;
@@ -160,7 +160,7 @@ export class StreamOverlay {
     this.place(output);
     this.report = {
       gpu: describeGpu(this.config.gpu),
-      method: enlarge ? this.pipeline.method(settings) : "sharpening only",
+      method: enlarge ? methodName(this.config.gpu, settings.mode, active.mode) : "sharpening only",
       source,
       output,
       sourceRate,
@@ -179,11 +179,11 @@ export class StreamOverlay {
     this.track();
   }
 
-  /** A source that needs no upscaling is only sharpened. An overloaded card gets the light network, unless the user chose another. */
-  private adjust(options: OverlayOptions, enlarge: boolean, now: number): OverlayOptions {
-    if (!enlarge) return { ...options, mode: "fsr" };
-    const resting = options.detail === "auto" && this.networkPolicy.isResting(now);
-    return resting ? { ...options, detail: "light" } : options;
+  /** The network steps aside for FSR when there is nothing to enlarge, or when the card cannot keep up with it. */
+  private adjust(options: OverlayOptions, enlarge: boolean, source: Size, sourceRate: number, now: number): OverlayOptions {
+    const { network, milliseconds } = this.config.gpu;
+    const isReady = network && keepsUp(milliseconds, source, sourceRate) && !this.networkPolicy.isResting(now);
+    return enlarge && isReady ? options : { ...options, mode: "fsr" };
   }
 
   /** Turns frame interpolation on or off by the setting, the stream's frame rate and the GPU's speed. */

@@ -1,5 +1,5 @@
 import { FULLSCREEN_VERTEX, LOAD_CLAMPED } from "./common.ts";
-import { OUTPUT_PIXELS, SCALE } from "./upscaler.ts";
+import { OUTPUT_PIXELS } from "./weights.ts";
 
 /** Copies a video frame into a regular texture, so the YUV conversion happens only once. */
 export const COPY_VIDEO = /* wgsl */ `${FULLSCREEN_VERTEX}
@@ -7,6 +7,9 @@ export const COPY_VIDEO = /* wgsl */ `${FULLSCREEN_VERTEX}
 @fragment fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
   return vec4f(textureLoad(frame, vec2i(position.xy)).rgb, 1.0);
 }`;
+
+/** The network enlarges two input pixels to three. */
+const SCALE = OUTPUT_PIXELS / 2;
 
 const CATMULL_ROM = /* wgsl */ `
 fn catmullRom(x: f32) -> f32 {

@@ -1,14 +1,12 @@
 import { sameSize, type Size } from "./geometry.ts";
-import { bestNetwork, WORK_FORMAT, type BetterNetwork, type Gpu } from "./gpu.ts";
+import { WORK_FORMAT, type Gpu } from "./gpu.ts";
+import { SURROUNDINGS_SCALE } from "./shaders/fsr.ts";
 import { connectNetwork, type Bind, type CreateTexture, type NetworkRun, type UpscalerNetwork } from "./network.ts";
 
 export type Mode = "ai" | "fsr";
-/** Which network to use: the best one the card keeps up with, always the detailed one, or always the light one. */
-export type Detail = "auto" | "high" | "light";
 
 export interface FrameOptions {
   mode: Mode;
-  detail: Detail;
   /** 0 to 1 */
   sharpness: number;
   /** Share of the picture from the left that stays original, 0 = none. */
@@ -38,22 +36,14 @@ interface Chain {
   sizeBuffer: GPUBuffer;
 }
 
-type NetworkChoice = Pick<Gpu, "networks" | "milliseconds" | "preparing">;
-
-function pickNetwork({ networks, milliseconds }: NetworkChoice, detail: Detail): "light" | BetterNetwork {
-  if (detail === "light") return "light";
-  const wanted = detail === "high" && networks.detailed ? "detailed" : bestNetwork(milliseconds);
-  return wanted && networks[wanted] ? wanted : "light";
+/** What the plugin upscales with, and why it is not the network when the user wants it. */
+export function methodName({ network, milliseconds }: Pick<Gpu, "network" | "milliseconds">, mode: Mode, wanted: Mode): string {
+  if (mode === "ai" && network) return "neural network";
+  if (wanted === "fsr") return "FSR";
+  return milliseconds === null ? "FSR, the neural network is getting ready" : "FSR, the neural network is too slow for this stream";
 }
 
-/** What these settings upscale with. */
-export function methodName(gpu: NetworkChoice, { mode, detail }: Pick<FrameOptions, "mode" | "detail">): string {
-  if (mode === "fsr") return "FSR";
-  const used = pickNetwork(gpu, detail);
-  const isWaiting = detail !== "light" && gpu.preparing && gpu.preparing !== used;
-  return isWaiting ? `${used} network, ${gpu.preparing} one is getting ready` : `${used} network`;
-}
-
+const smaller = (length: number) => Math.max(1, Math.round(length / SURROUNDINGS_SCALE));
 const WORKGROUP = 8;
 const SETTINGS_BYTES = 32;
 
@@ -62,6 +52,7 @@ export class UpscalePipeline {
   private readonly gpu: Gpu;
   private readonly settings: GPUBuffer;
   private chain: Chain | null = null;
+  private frames = 0;
   /** Some clients deliver frames the GPU cannot read directly. Those are copied. */
   private copyFrames = false;
 
@@ -71,15 +62,6 @@ export class UpscalePipeline {
       size: SETTINGS_BYTES,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-  }
-
-  /** Whether the card would get some relief from switching to the light network. */
-  usesBetterNetwork({ mode, detail }: FrameOptions): boolean {
-    return mode === "ai" && pickNetwork(this.gpu, detail) !== "light";
-  }
-
-  method(options: FrameOptions): string {
-    return methodName(this.gpu, options);
   }
 
   /**
@@ -96,7 +78,7 @@ export class UpscalePipeline {
   ) {
     const { device, programs } = this.gpu;
     const output = { width: target.width, height: target.height };
-    const network = options.mode === "ai" ? this.gpu.networks[pickNetwork(this.gpu, options.detail)] : null;
+    const network = options.mode === "ai" ? this.gpu.network : null;
     const chain = this.prepare(source, output, network);
     device.queue.writeBuffer(
       this.settings,
@@ -177,7 +159,14 @@ export class UpscalePipeline {
     device.queue.writeBuffer(sizeBuffer, 0, new Float32Array([output.width, output.height]));
 
     const frame = texture(source);
-    const passes: DrawPass[] = [];
+    const surroundings = texture({ width: smaller(source.width), height: smaller(source.height) });
+    const passes: DrawPass[] = [
+      {
+        pipeline: programs.surroundings,
+        bindings: this.bind(programs.surroundings, [frame.createView(), sampler]),
+        target: surroundings.createView(),
+      },
+    ];
     const run = network && connectNetwork(network, frame, texture, this.bind);
     let image = frame;
     if (run) {
@@ -197,6 +186,7 @@ export class UpscalePipeline {
       frame.createView(),
       sampler,
       { buffer: this.settings },
+      surroundings.createView(),
     ]);
     return { network, source, output, frame, run, passes, sharpenBindings, textures, sizeBuffer };
   }
@@ -218,14 +208,13 @@ export class UpscalePipeline {
     pass.end();
   }
 
-  private compute(encoder: GPUCommandEncoder, { passes, remember }: NetworkRun) {
+  private compute(encoder: GPUCommandEncoder, { grid, turns }: NetworkRun) {
     const pass = encoder.beginComputePass({ label: "upscaler" });
-    for (const { pipeline, bindings, grid } of passes) {
+    for (const { pipeline, bindings } of turns[this.frames++ % turns.length]) {
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, bindings);
       pass.dispatchWorkgroups(Math.ceil(grid.width / WORKGROUP), Math.ceil(grid.height / WORKGROUP));
     }
     pass.end();
-    remember(encoder);
   }
 }

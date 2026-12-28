@@ -57,13 +57,13 @@ function play(policy: NetworkPolicy, from: number, seconds: number, skipped: num
   return now;
 }
 
-test("occasional skipped frames do not turn off the detailed network", () => {
+test("occasional skipped frames do not turn off the network", () => {
   const policy = new NetworkPolicy();
   policy.record(true, 0);
   assert.equal(policy.isResting(play(policy, 100, 20, 0)), false);
 });
 
-test("when the card keeps skipping frames, it rests with the light network for a minute and then tries again", () => {
+test("when the card keeps skipping frames, the network rests for a minute and then tries again", () => {
   const policy = new NetworkPolicy();
   const now = play(policy, 0, 4, 2);
   assert.equal(policy.isResting(now), true);
@@ -75,7 +75,7 @@ test("a short hiccup is not enough, at least a second of history is needed", () 
   assert.equal(policy.isResting(play(policy, 0, 0.5, 4)), false);
 });
 
-test("repeated failure makes the detailed network rest longer", () => {
+test("repeated failure makes the network rest longer", () => {
   const policy = new NetworkPolicy();
   const first = play(policy, 0, 4, 2);
   assert.equal(policy.isResting(first + 61_000), false);

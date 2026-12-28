@@ -60,7 +60,7 @@ const RECORD_MS = 3000;
 const MIN_RECORDED_FRAMES = 30;
 const MAX_SKIPPED_SHARE = 0.25;
 
-/** When the card skips frames even without interpolation, the better network rests for a while and the light one takes over. */
+/** When the card skips frames even without interpolation, the network rests for a while and FSR takes over. */
 export class NetworkPolicy {
   private frames: { at: number; skipped: boolean }[] = [];
   private restUntil = 0;
@@ -70,7 +70,7 @@ export class NetworkPolicy {
     return now < this.restUntil;
   }
 
-  /** Records a frame that a better network than the light one was meant to process. */
+  /** Records a frame that the network was meant to process. */
   record(skipped: boolean, now: number) {
     if (this.isResting(now)) return;
     this.frames = [...this.frames.filter(({ at }) => now - at < RECORD_MS), { at: now, skipped }];

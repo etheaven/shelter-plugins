@@ -1,5 +1,8 @@
 import { FULLSCREEN_VERTEX, LOAD_CLAMPED } from "./common.ts";
 
+const BRIGHTNESS = /* wgsl */ `
+fn brightness(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }`;
+
 /**
  * AMD FidelityFX Super Resolution 1.0, ported to WGSL. The original code is under the MIT license.
  * EASU upscales along edges, RCAS then sharpens without bright halos.
@@ -64,8 +67,35 @@ fn tapWeight(offset: vec2f, direction: vec2f, stretch: vec2f, lobe: f32, limit: 
   return clamp(sum / total, low, high);
 }`;
 
+/** The picture with the surroundings is this many times smaller. */
+export const SURROUNDINGS_SCALE = 4;
+/** Twelve points in a spiral, 4 to 26 pixels from the centre. */
+const SPIRAL = Array.from({ length: 12 }, (_, i) => {
+  const [angle, radius] = [i * 2.4, 4 + 2 * i];
+  return `vec2f(${(Math.cos(angle) * radius).toFixed(4)}, ${(Math.sin(angle) * radius).toFixed(4)})`;
+});
+
+/** Average brightness of the wider surroundings. It changes slowly, so a small picture is enough. */
+export const SURROUNDINGS = /* wgsl */ `${FULLSCREEN_VERTEX}${BRIGHTNESS}
+@group(0) @binding(0) var original: texture_2d<f32>;
+@group(0) @binding(1) var linearSampler: sampler;
+@fragment fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  let size = vec2f(textureDimensions(original));
+  let center = position.xy * ${SURROUNDINGS_SCALE}.0;
+  var around = 0.0;
+  for (var i = 0; i < ${SPIRAL.length}; i++) {
+    for (var corner = 0; corner < 4; corner++) {
+      // Each sample lies between four pixels, together they cover a 4×4 square.
+      let offset = vec2f(f32(corner & 1), f32(corner >> 1)) * 2.0 - 1.0;
+      around += brightness(textureSampleLevel(original, linearSampler, (center + round(spiral[i]) + offset) / size, 0.0).rgb);
+    }
+  }
+  return vec4f(around / ${SPIRAL.length * 4}.0);
+}
+const spiral = array<vec2f, ${SPIRAL.length}>(${SPIRAL.join(", ")});`;
+
 /** Sharpens everything except text, optionally with the original picture in the left half for comparison. */
-export const SHARPEN = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}
+export const SHARPEN = /* wgsl */ `${FULLSCREEN_VERTEX}${LOAD_CLAMPED}${BRIGHTNESS}
 struct Settings { outputSize: vec2f, sharpness: f32, split: f32, vivid: f32 }
 /** Half the width of the dividing line in pixels. */
 const LINE = 2.0;
@@ -73,6 +103,7 @@ const LINE = 2.0;
 @group(0) @binding(1) var original: texture_2d<f32>;
 @group(0) @binding(2) var linearSampler: sampler;
 @group(0) @binding(3) var<uniform> settings: Settings;
+@group(0) @binding(4) var surroundings: texture_2d<f32>;
 
 fn sharpen(p: vec2i) -> vec3f {
   let all = loadAll(image, p);
@@ -93,17 +124,9 @@ fn sharpen(p: vec2i) -> vec3f {
   return saturate((lobe * (up + left + right + down) + center) / (4.0 * lobe + 1.0));
 }
 
-fn brightness(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
-
 /** Emphasises the difference from the wider surroundings and brings out mostly the dull colours. */
 fn enliven(color: vec3f, uv: vec2f) -> vec3f {
-  let texel = 1.0 / vec2f(textureDimensions(original));
-  var around = 0.0;
-  for (var i = 0; i < 12; i++) {
-    let angle = f32(i) * 2.4;
-    let offset = vec2f(cos(angle), sin(angle)) * (4.0 + 2.0 * f32(i));
-    around += brightness(textureSampleLevel(original, linearSampler, uv + offset * texel, 0.0).rgb) / 12.0;
-  }
+  let around = textureSampleLevel(surroundings, linearSampler, uv, 0.0).r;
   let level = brightness(color);
   let detail = clamp(level - around, -0.2, 0.2) * (1.0 - 0.5 * abs(2.0 * level - 1.0));
   let contrasted = saturate(color + detail * settings.vivid * 0.6);

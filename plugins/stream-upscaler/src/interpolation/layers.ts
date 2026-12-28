@@ -1,9 +1,12 @@
 import { prelude as types } from "../shaders/common.ts";
 
 /**
- * Shaders for the layers of the RIFE network. Data lies in buffers in groups of four channels:
- * index = (y * width + x) * groups + group number.
+ * Shaders for the layers of the RIFE network. Channels go in groups of four, each group is one layer of a texture.
+ * Around every texture there is a border one pixel wide that stays zero, so the edges need no special care.
  * Weights are 4×4 matrices in the order [output group][kernel point][input group].
+ *
+ * A layer with stride 2 reads a folded texture: 2×2 pixels lie in one point, each in its own texture layers.
+ * Neighbouring invocations then read neighbouring points, which is about four times faster than skipping every other one.
  */
 export interface Grid {
   width: number;
@@ -12,315 +15,225 @@ export interface Grid {
 
 /** Weights of one layer, exactly as they lie in the file. */
 export interface LayerValues {
-  weights: ArrayLike<number>;
-  biases: ArrayLike<number>;
+  weights: Float16Array;
+  biases: Float16Array;
 }
 
-export type Activation = "leaky" | "leaky-residual";
+/** How invocations divide the work of one layer. */
+export interface Division {
+  /**
+   * Distant pixels that one invocation computes with the weights it has loaded. Neighbouring invocations still read
+   * neighbouring pixels, which textures need to be fast.
+   */
+  pixels: number;
+  /** Output groups computed by one invocation. */
+  outputs: number;
+  /** Invocations that share the kernel points of one output. A small layer would otherwise mostly wait for memory. */
+  parts: number;
+}
+
+/** What the shaders of this card should look like. */
+export interface Style {
+  halfPrecision: boolean;
+  /** Weights of narrow layers placed directly in the code. NVIDIA is several times faster with them. */
+  constantWeights: boolean;
+  /** Four invocations sample the four pixels that are averaged, instead of one sampling them all. */
+  sampleInParts: boolean;
+  divide: (output: Grid) => Division;
+}
+
+/** Below this many pixels a layer cannot keep a whole Apple chip busy. */
+const SMALL_GRID = 500;
+
+/** Measured on an RTX 4090 slowed down to the speed of an RTX 4060 Ti, and on an M4 Pro. */
+export function styleFor(vendor: string, supportsHalf: boolean): Style {
+  if (vendor === "apple") {
+    const usual = { pixels: 2, outputs: 2, parts: 1 };
+    const small = { pixels: 1, outputs: 2, parts: 3 };
+    const divide = ({ width, height }: Grid) => (width * height < SMALL_GRID ? small : usual);
+    return { halfPrecision: supportsHalf, constantWeights: false, sampleInParts: false, divide };
+  }
+  // NVIDIA computes 32-bit numbers just as fast and compiles them twice as fast.
+  const halfPrecision = supportsHalf && vendor !== "nvidia";
+  return { halfPrecision, constantWeights: true, sampleInParts: true, divide: () => ({ pixels: 4, outputs: 1, parts: KERNEL_POINTS }) };
+}
 
 const LEAKY_SLOPE = 0.2;
+const KERNEL_POINTS = 9;
+/** Wider layers have too many weights to be placed in the code. */
+const MAX_CONSTANT_GROUPS = 8;
 
-const prelude = (halfPrecision: boolean) => `${types(halfPrecision)}
+export const range = (count: number) => Array.from({ length: count }, (_, i) => i);
+export const lines = (count: number, body: (i: number) => string) => range(count).map(body).join("\n");
+
+export const prelude = (halfPrecision: boolean) => `${types(halfPrecision)}
 fn leaky(v: V) -> V { return max(v, v * F(${LEAKY_SLOPE})); }`;
 
-const times = (count: number, body: (i: number) => string) => Array.from({ length: count }, (_, i) => body(i)).join("\n");
+const literal = (values: ArrayLike<number>, start: number, count: number) =>
+  range(count)
+    .map((i) => String(Number(values[start + i].toPrecision(5))))
+    .join(",");
 
-interface ConvolutionSpec {
-  input: Grid;
-  inputGroups: number;
-  outputGroups: number;
-  stride: 1 | 2;
-  activation: Activation;
-  /** The first layer reads the image directly, the others read a buffer. */
-  source: "buffer" | "image";
-  halfPrecision: boolean;
-  /** Weights placed directly in the code. On NVIDIA this is much faster for small layers. */
-  constants?: LayerValues;
-}
-
-/** Up to this size the whole input fits into registers and one invocation computes all channels at once. */
-const MAX_UNROLLED_GROUPS = 8;
-
-export const usesUnrolled = (spec: Pick<ConvolutionSpec, "inputGroups" | "outputGroups">) =>
-  Math.max(spec.inputGroups, spec.outputGroups) <= MAX_UNROLLED_GROUPS;
-
-/** Number of workgroups for an output of the given size. */
-export function convolutionWorkgroups(
-  spec: Pick<ConvolutionSpec, "inputGroups" | "outputGroups">,
-  { width, height }: Grid,
-): [number, number, number] {
-  return usesUnrolled(spec)
-    ? [Math.ceil(width / 8), Math.ceil(height / 8), 1]
-    : [Math.ceil(width / 4), Math.ceil(height / 4), Math.ceil(spec.outputGroups / 4)];
-}
-
-/** 3×3 convolution with zero padding. */
-export function convolutionShader(spec: ConvolutionSpec): string {
-  return usesUnrolled(spec) ? unrolledConvolution(spec) : wideConvolution(spec);
-}
-
-function convolutionHeader({ source, halfPrecision, constants }: ConvolutionSpec) {
-  return `${prelude(halfPrecision)}
-@group(0) @binding(0) ${source === "image" ? "var image: texture_2d<f32>;" : "var<storage, read> data: array<V>;"}
-${
-    constants
-      ? "@group(0) @binding(1) var<storage, read_write> result: array<V>;"
-      : `@group(0) @binding(1) var<storage, read> weights: array<M>;
-@group(0) @binding(2) var<storage, read> biases: array<V>;
-@group(0) @binding(3) var<storage, read_write> result: array<V>;`
-  }`;
-}
-
-/** One invocation = one pixel, all channels. Summed by kernel points, so that few registers are enough. */
-function unrolledConvolution(spec: ConvolutionSpec): string {
-  const { input, inputGroups: inputs, outputGroups: outputs, stride, activation, source, constants } = spec;
-  const [width, height] = [input.width / stride, input.height / stride];
-  const inputIndexes = Array.from({ length: inputs }, (_, i) => i);
-  const literal = (list: ArrayLike<number>, at: number, count: number) =>
-    Array.from({ length: count }, (_, i) => String(Number(list[at + i].toPrecision(4)))).join(",");
-  const weight = (i: number) => (constants ? `M(${literal(constants.weights, i * 16, 16)})` : `weights[${i}]`);
-  const bias = (o: number) => (constants ? `V(${literal(constants.biases, o * 4, 4)})` : `biases[${o}]`);
-  const read =
-    source === "image"
-      ? () => "V(vec4f(saturate(textureLoad(image, min(c, vec2i(textureDimensions(image)) - 1), 0).rgb), 0.0))"
-      : (i: number) => `data[at + ${i}]`;
-  const tap = (k: number) => `{
-    let q = p + vec2i(${(k % 3) - 1}, ${Math.floor(k / 3) - 1});
-    let c = clamp(q, vec2i(0), vec2i(${input.width - 1}, ${input.height - 1}));
-    let inside = select(F(0), F(1), all(q == c));
-    ${source === "image" ? "" : `let at = (c.y * ${input.width} + c.x) * ${inputs};`}
-    ${inputIndexes.map((i) => `let v${i} = ${read(i)} * inside;`).join(" ")}
-    ${times(outputs, (o) => `s${o} += ${inputIndexes.map((i) => `${weight((o * 9 + k) * inputs + i)} * v${i}`).join(" + ")};`)}
-  }`;
-  const residual = (o: number) =>
-    activation === "leaky-residual" ? ` + data[(p.y * ${input.width} + p.x) * ${inputs} + ${o}]` : "";
-  return `${convolutionHeader(spec)}
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= ${width}u || id.y >= ${height}u) { return; }
-  let p = vec2i(id.xy) * ${stride};
-  ${times(outputs, (o) => `var s${o} = ${bias(o)};`)}
-  ${times(9, tap)}
-  let target_at = (id.y * ${width}u + id.x) * ${outputs}u;
-  ${times(outputs, (o) => `result[target_at + ${o}u] = leaky(s${o}${residual(o)});`)}
-}`;
-}
-
-/** One invocation = one pixel and one group of channels. Wide layers have few pixels, so they are split by channels too. */
-function wideConvolution(spec: ConvolutionSpec): string {
-  const { input, inputGroups: inputs, outputGroups: outputs, stride, activation } = spec;
-  const [width, height] = [input.width / stride, input.height / stride];
-  return `${convolutionHeader(spec)}
-@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= ${width}u || id.y >= ${height}u || id.z >= ${outputs}u) { return; }
-  let p = vec2i(id.xy) * ${stride};
-  var sum = biases[id.z];
-  for (var k = 0u; k < 9u; k++) {
-    let q = p + vec2i(i32(k % 3u) - 1, i32(k / 3u) - 1);
-    if (any(q < vec2i(0)) || q.x >= ${input.width} || q.y >= ${input.height}) { continue; }
-    let start = u32(q.y * ${input.width} + q.x) * ${inputs}u;
-    let w = (id.z * 9u + k) * ${inputs}u;
-    for (var i = 0u; i < ${inputs}u; i++) { sum += weights[w + i] * data[start + i]; }
-  }
-  let at = (id.y * ${width}u + id.x) * ${outputs}u + id.z;
-  result[at] = leaky(sum${activation === "leaky-residual" ? ` + data[u32(p.y * ${input.width} + p.x) * ${inputs}u + id.z]` : ""});
-}`;
-}
-
-interface TransposedSpec {
-  input: Grid;
-  inputGroups: number;
-  halfPrecision: boolean;
-}
-
-/** Shared core of the transposed 4×4 convolution with stride 2: every output takes four input pixels. */
-function transposedCore({ input, inputGroups: inputs, halfPrecision }: TransposedSpec) {
-  return `${prelude(halfPrecision)}
-@group(0) @binding(0) var<storage, read> data: array<V>;
-@group(0) @binding(1) var<storage, read> weights: array<M>;
-@group(0) @binding(2) var<storage, read> biases: array<V>;
-fn transposed(p: vec2i, o: u32) -> V {
-  var sum = biases[o];
-  let near = (p + 1) / 2;
-  for (var t = 0; t < 4; t++) {
-    let q = near - vec2i(t & 1, t >> 1);
-    if (any(q < vec2i(0)) || q.x >= ${input.width} || q.y >= ${input.height}) { continue; }
-    let k = p + 1 - 2 * q;
-    let start = u32(q.y * ${input.width} + q.x) * ${inputs}u;
-    let w = (o * 16u + u32(k.y * 4 + k.x)) * ${inputs}u;
-    for (var i = 0u; i < ${inputs}u; i++) { sum += weights[w + i] * data[start + i]; }
-  }
-  return sum;
-}`;
-}
-
-/** Last layer of the encoder: four features per pixel at full resolution. */
-export function featureShader(spec: TransposedSpec): string {
-  return `${transposedCore(spec)}
-@group(0) @binding(3) var features: texture_storage_2d<rgba16float, write>;
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= ${spec.input.width * 2}u || id.y >= ${spec.input.height * 2}u) { return; }
-  textureStore(features, id.xy, vec4f(transposed(vec2i(id.xy), 0u)));
-}`;
-}
-
-/** The textures a block writes to, and the first network channel in each of them. */
-const BLOCK_TEXTURES = [
-  { name: "flow", first: 0, count: 4 },
-  { name: "mask", first: 4, count: 1 },
-  { name: "extraA", first: 5, count: 4 },
-  { name: "extraB", first: 9, count: 4 },
-];
-
-/** Last layer of a block, including the shuffle of four channels into 2×2 pixels. */
-export function blockOutputShader(spec: TransposedSpec): string {
-  return spec.inputGroups <= MAX_UNROLLED_GROUPS ? narrowBlockOutput(spec) : wideBlockOutput(spec);
-}
-
-export function blockOutputWorkgroups({ input, inputGroups }: TransposedSpec): [number, number, number] {
-  const tile = inputGroups <= MAX_UNROLLED_GROUPS ? 8 : 4;
-  return [Math.ceil((input.width * 2) / tile), Math.ceil((input.height * 2) / tile), 1];
-}
-
-const blockTextureBindings = () =>
-  BLOCK_TEXTURES.map(
-    ({ name }, i) => `@group(0) @binding(${3 + i}) var ${name}: texture_storage_2d<rgba16float, write>;`,
-  ).join("\n");
-
-/** Narrow blocks have many pixels, so one invocation computes all channels at once. */
-function narrowBlockOutput({ input, inputGroups: inputs, halfPrecision }: TransposedSpec): string {
-  const channels = BLOCK_TEXTURES.reduce((total, { count }) => total + count, 0);
-  const value = (first: number, count: number, i: number) => (i < count ? `f32(sum[${first + i}][s])` : "0.0");
-  return `${prelude(halfPrecision)}
-@group(0) @binding(0) var<storage, read> data: array<V>;
-@group(0) @binding(1) var<storage, read> weights: array<M>;
-@group(0) @binding(2) var<storage, read> biases: array<V>;
-${blockTextureBindings()}
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= ${input.width * 2}u || id.y >= ${input.height * 2}u) { return; }
-  let p = vec2i(id.xy);
-  let near = (p + 1) / 2;
-  var sum: array<V, ${channels}>;
-  for (var o = 0u; o < ${channels}u; o++) { sum[o] = biases[o]; }
-  for (var t = 0; t < 4; t++) {
-    let q = near - vec2i(t & 1, t >> 1);
-    if (any(q < vec2i(0)) || q.x >= ${input.width} || q.y >= ${input.height}) { continue; }
-    let k = p + 1 - 2 * q;
-    let start = u32(q.y * ${input.width} + q.x) * ${inputs}u;
-    for (var o = 0u; o < ${channels}u; o++) {
-      let w = (o * 16u + u32(k.y * 4 + k.x)) * ${inputs}u;
-      for (var i = 0u; i < ${inputs}u; i++) { sum[o] += weights[w + i] * data[start + i]; }
-    }
-  }
-  for (var s = 0u; s < 4u; s++) {
-    let cell = id.xy * 2u + vec2u(s & 1u, s >> 1u);
-    ${BLOCK_TEXTURES.map(
-      ({ name, first, count }) =>
-        `textureStore(${name}, cell, vec4f(${[0, 1, 2, 3].map((i) => value(first, count, i)).join(", ")}));`,
-    ).join("\n    ")}
-  }
-}`;
-}
-
-/** The z axis picks the texture, so that even a few pixels with many channels keep the whole GPU busy. */
-function wideBlockOutput(spec: TransposedSpec): string {
-  const branch = ({ name, first, count }: (typeof BLOCK_TEXTURES)[number], z: number) => {
-    const channels = Array.from({ length: count }, (_, i) => i);
-    const value = (i: number) => (i < count ? `f32(c${i}[s])` : "0.0");
-    return `case ${z}u: {
-      ${channels.map((i) => `let c${i} = transposed(p, ${first + i}u);`).join(" ")}
-      for (var s = 0u; s < 4u; s++) {
-        textureStore(${name}, id.xy * 2u + vec2u(s & 1u, s >> 1u), vec4f(${[0, 1, 2, 3].map(value).join(", ")}));
-      }
-    }`;
-  };
-  return `${transposedCore(spec)}
-${blockTextureBindings()}
-@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (id.x >= ${spec.input.width * 2}u || id.y >= ${spec.input.height * 2}u) { return; }
-  let p = vec2i(id.xy);
-  switch (id.z) {
-    ${BLOCK_TEXTURES.map(branch).join("\n    ")}
-    default: {}
-  }
-}`;
-}
-
-/** Sum of the shifts from all blocks so far, at full resolution. */
-export const flowSum = (scales: number[]) => /* wgsl */ `
-fn totalFlow(uv: vec2f) -> vec4f {
-  return ${scales.map((scale, i) => `textureSampleLevel(flow${i}, bilinear, uv, 0.0) * ${scale.toFixed(1)}`).join(" + ")};
-}`;
-
-interface GatherSpec {
-  /** Network size at full resolution (padded to a multiple of 128). */
-  full: Grid;
-  scale: number;
-  /** Scales of the previous blocks. Empty for the first block. */
-  previous: number[];
-  halfPrecision: boolean;
-}
-
-export const FIRST_GATHER_GROUPS = 4;
-export const NEXT_GATHER_GROUPS = 7;
+/** The matrix with the given number and the shift of one output group, as numbers in the code. */
+export const constantMatrix = ({ weights }: LayerValues, index: number) => `M(${literal(weights, index * 16, 16)})`;
+export const constantBias = ({ biases }: LayerValues, group: number) => `V(${literal(biases, group * 4, 4)})`;
 
 /**
- * Prepares the input of a block: frames and features shifted by the estimate so far.
- * Downscaling in the original network reads only the 2×2 centre pixels, so only those need computing.
+ * Weights in a buffer, always stored in half precision. A card without half precision, or one that is faster without it,
+ * unpacks them itself.
  */
-export function gatherShader({ full, scale, previous, halfPrecision }: GatherSpec): string {
-  const groups = previous.length ? NEXT_GATHER_GROUPS : FIRST_GATHER_GROUPS;
-  const n = previous.length;
-  const texture = (binding: number, name: string) => `@group(0) @binding(${binding}) var ${name}: texture_2d<f32>;`;
-  const points = scale === 1 ? "array<vec2f, 1>(vec2f(0.5))" : gatherPoints(scale);
-  const count = scale === 1 ? 1 : 4;
-  const first = `
-    sum[0] += vec4f(a.rgb, b.r);
-    sum[1] += vec4f(b.gb, fa.rg);
-    sum[2] += vec4f(fa.ba, fb.rg);
-    sum[3] += vec4f(fb.ba, settings.x, 0.0);`;
-  const next = `
-    let m = textureSampleLevel(mask, bilinear, uv, 0.0).r;
-    let ea = textureSampleLevel(extraA, bilinear, uv, 0.0);
-    let eb = textureSampleLevel(extraB, bilinear, uv, 0.0);
-    sum[0] += vec4f(a.rgb, b.r);
-    sum[1] += vec4f(b.gb, fa.rg);
-    sum[2] += vec4f(fa.ba, fb.rg);
-    sum[3] += vec4f(fb.ba, settings.x, m);
-    sum[4] += ea;
-    sum[5] += eb;
-    sum[6] += flow / ${scale.toFixed(1)};`;
-  return `${prelude(halfPrecision)}
-@group(0) @binding(0) var<uniform> settings: vec4f;
-@group(0) @binding(1) var bilinear: sampler;
-${["imageA", "imageB", "featuresA", "featuresB"].map((name, i) => texture(2 + i, name)).join("\n")}
-@group(0) @binding(6) var<storage, read_write> result: array<V>;
-${previous.map((_, i) => texture(7 + i, `flow${i}`)).join("\n")}
-${n ? ["mask", "extraA", "extraB"].map((name, i) => texture(7 + n + i, name)).join("\n") : ""}
-${n ? flowSum(previous) : ""}
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
-  let size = vec2u(${full.width / scale}u, ${full.height / scale}u);
-  if (any(id.xy >= size)) { return; }
-  let full = vec2f(${full.width}.0, ${full.height}.0);
-  let imageSize = vec2f(textureDimensions(imageA));
-  var points = ${points};
-  var sum: array<vec4f, ${groups}>;
-  for (var k = 0; k < ${count}; k++) {
-    let p = vec2f(id.xy) * ${scale.toFixed(1)} + points[k];
-    let uv = p / full;
-    let flow = ${n ? "totalFlow(uv)" : "vec4f(0.0)"};
-    let a = textureSampleLevel(imageA, bilinear, (p + flow.xy) / imageSize, 0.0);
-    let b = textureSampleLevel(imageB, bilinear, (p + flow.zw) / imageSize, 0.0);
-    let fa = textureSampleLevel(featuresA, bilinear, (p + flow.xy) / full, 0.0);
-    let fb = textureSampleLevel(featuresB, bilinear, (p + flow.zw) / full, 0.0);
-    ${n ? next : first}
+export function storedWeights(halfPrecision: boolean, matrices: number, groups: number, firstBinding: number): string {
+  const binding = (i: number, name: string, type: string) =>
+    `@group(0) @binding(${firstBinding + i}) var<storage, read> ${name}: ${type};`;
+  if (halfPrecision) {
+    return `${binding(0, "weights", `array<M, ${matrices}>`)}
+${binding(1, "biases", `array<V, ${groups}>`)}
+fn weight(i: u32) -> M { return weights[i]; }
+fn bias(i: u32) -> V { return biases[i]; }`;
   }
-  let at = (id.y * size.x + id.x) * ${groups}u;
-  for (var g = 0u; g < ${groups}u; g++) { result[at + g] = V(sum[g] / ${count}.0); }
+  return `${binding(0, "weights", `array<vec4u, ${matrices * 2}>`)}
+${binding(1, "biases", `array<vec2u, ${groups}>`)}
+fn unpack(v: vec2u) -> V { return vec4f(unpack2x16float(v.x), unpack2x16float(v.y)); }
+fn weight(i: u32) -> M {
+  let a = weights[i * 2u];
+  let b = weights[i * 2u + 1u];
+  return M(unpack(a.xy), unpack(a.zw), unpack(b.xy), unpack(b.zw));
+}
+fn bias(i: u32) -> V { return unpack(biases[i]); }`;
+}
+
+export interface ConvolutionSpec {
+  output: Grid;
+  inputGroups: number;
+  outputGroups: number;
+  /** With stride 2 the input is a folded texture. */
+  stride: 1 | 2;
+  /** The next layer has stride 2, so it needs a folded texture. */
+  folded?: boolean;
+  /** Adds the input to the result. */
+  residual?: boolean;
+  /** The first layer reads the picture itself. It is computed as if the picture had this size. */
+  image?: Grid;
+}
+
+const isNarrow = ({ inputGroups, outputGroups }: ConvolutionSpec) =>
+  Math.max(inputGroups, outputGroups) <= MAX_CONSTANT_GROUPS;
+
+/** Whether the shader has the weights in its code, or expects them in buffers. */
+export const usesConstants = (spec: ConvolutionSpec, { constantWeights }: Style) => constantWeights && isNarrow(spec);
+
+/** Number of workgroups for the layer. */
+export function convolutionWorkgroups(spec: ConvolutionSpec, style: Style): [number, number, number] {
+  const { width, height } = spec.output;
+  if (usesConstants(spec, style)) return [Math.ceil(width / 8), Math.ceil(height / 8), 1];
+  const division = style.divide(spec.output);
+  const tile = tileOf(division);
+  const stripe = Math.ceil(width / division.pixels);
+  return [Math.ceil(stripe / tile.width), Math.ceil(height / tile.height), Math.ceil(spec.outputGroups / division.outputs)];
+}
+
+/** Pixels of one workgroup. Cards run 32 invocations at once, a smaller group would leave some of them idle. */
+const tileOf = ({ parts }: Division): Grid => (parts === 1 ? { width: 8, height: 4 } : { width: 4, height: 4 });
+
+/** 3×3 convolution. Reads and writes textures with a zero border. */
+export const convolutionShader = (spec: ConvolutionSpec, style: Style, values: LayerValues) =>
+  usesConstants(spec, style) ? constantConvolution(spec, style, values) : storedConvolution(spec, style);
+
+/**
+ * Defines `load`, which reads one input group at a kernel point of pixel `p`. The point is counted from the top left one,
+ * so with the border it needs no shift.
+ */
+function input({ image, stride, inputGroups }: ConvolutionSpec) {
+  if (image) {
+    return `@group(0) @binding(0) var data: texture_2d<f32>;
+fn load(p: vec2i, point: vec2i, group: u32) -> V {
+  let q = p * ${stride} + point - 1;
+  let color = textureLoad(data, clamp(q, vec2i(0), vec2i(textureDimensions(data)) - 1), 0).rgb;
+  return V(select(vec4f(0.0), vec4f(saturate(color), 0.0), all(q >= vec2i(0)) && all(q < vec2i(${image.width}, ${image.height}))));
+}`;
+  }
+  const texel = stride === 1
+    ? "p + point, group"
+    : `p + ((point + 1) >> vec2u(1u)), group + ${inputGroups}u * u32(((point.x + 1) & 1) + 2 * ((point.y + 1) & 1))`;
+  return `@group(0) @binding(0) var data: texture_2d_array<f32>;
+fn load(p: vec2i, point: vec2i, group: u32) -> V { return V(textureLoad(data, ${texel}, 0)); }`;
+}
+
+/** Defines `store`, which writes one output group of pixel `p`. */
+export const output = (binding: number, groups: number, folded = false) => `
+@group(0) @binding(${binding}) var result: texture_storage_2d_array<rgba16float, write>;
+fn store(p: vec2i, group: u32, value: vec4f) {
+  ${folded
+    ? `textureStore(result, (p >> vec2u(1u)) + 1, group + ${groups}u * u32((p.x & 1) + 2 * (p.y & 1)), value);`
+    : "textureStore(result, p + 1, group, value);"}
+}`;
+
+/** One invocation computes all channels of one pixel. Summed by kernel points, so that few registers are enough. */
+function constantConvolution(spec: ConvolutionSpec, { halfPrecision }: Style, values: LayerValues): string {
+  const { inputGroups: inputs, outputGroups: outputs } = spec;
+  const { width, height } = spec.output;
+  const matrix = (o: number, k: number, i: number) => constantMatrix(values, (o * KERNEL_POINTS + k) * inputs + i);
+  const point = (k: number) => `{
+    ${lines(inputs, (i) => `let v${i} = load(p, vec2i(${k % 3}, ${Math.floor(k / 3)}), ${i}u);`)}
+    ${lines(outputs, (o) => `s${o} += ${range(inputs).map((i) => `${matrix(o, k, i)} * v${i}`).join(" + ")};`)}
+  }`;
+  return `${prelude(halfPrecision)}
+${input(spec)}
+${output(1, outputs, spec.folded)}
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
+  if (id.x >= ${width}u || id.y >= ${height}u) { return; }
+  let p = vec2i(id.xy);
+  ${lines(outputs, (o) => `var s${o} = ${constantBias(values, o)};`)}
+  ${lines(KERNEL_POINTS, point)}
+  ${lines(outputs, (o) => `store(p, ${o}u, vec4f(leaky(s${o}${spec.residual ? ` + load(p, vec2i(1), ${o}u)` : ""})));`)}
 }`;
 }
 
-function gatherPoints(scale: number) {
-  const low = (scale / 2 - 0.5).toFixed(1);
-  const high = (scale / 2 + 0.5).toFixed(1);
-  return `array<vec2f, 4>(vec2f(${low}, ${low}), vec2f(${high}, ${low}), vec2f(${low}, ${high}), vec2f(${high}, ${high}))`;
+/** Input groups read in one step of the inner loop. */
+const STEP = 4;
+
+/** Weights come from a buffer. How the work is divided between invocations is described in `Division`. */
+function storedConvolution(spec: ConvolutionSpec, style: Style): string {
+  const { inputGroups: inputs, outputGroups: outputs, residual } = spec;
+  const { width, height } = spec.output;
+  const division = style.divide(spec.output);
+  const { pixels, outputs: perCall, parts } = division;
+  const tile = tileOf(division);
+  const stripe = Math.ceil(width / pixels);
+  const sums = range(pixels).flatMap((x) => range(perCall).map((o) => ({ x, o, name: `s${x}_${o}` })));
+  const steps = range(Math.ceil(inputs / STEP)).map((n) => range(Math.min(STEP, inputs - n * STEP)).map((i) => n * STEP + i));
+  const step = (groups: number[]) => `{
+      ${groups.flatMap((i) => range(pixels).map((x) => `let v${i}_${x} = load(p + vec2i(${x * stripe}, 0), point, ${i}u);`)).join("\n")}
+      ${groups.flatMap((i) => range(perCall).map((o) => `{ let m = weight(row${o} + ${i}u); ${range(pixels).map((x) => `s${x}_${o} += m * v${i}_${x};`).join(" ")} }`)).join("\n")}
+    }`;
+  const write = ({ x, o, name }: (typeof sums)[number]) => {
+    const sum = parts === 1 ? name : range(parts).map((part) => `shared_sums[${part * tile.width * tile.height}u + place].${name}`).join(" + ");
+    return `if (first + ${o}u < ${outputs}u && p.x + ${x * stripe} < ${width}) {
+    let at = p + vec2i(${x * stripe}, 0);
+    store(at, first + ${o}u, vec4f(leaky(${sum} + bias(first + ${o}u)${residual ? ` + load(at, vec2i(1), first + ${o}u)` : ""})));
+  }`;
+  };
+  return `${prelude(style.halfPrecision)}
+${input(spec)}
+${output(1, outputs, spec.folded)}
+${storedWeights(style.halfPrecision, outputs * KERNEL_POINTS * inputs, outputs, 2)}
+${parts > 1 ? sharedSums(sums.map(({ name }) => name), parts * tile.width * tile.height) : ""}
+@compute @workgroup_size(${tile.width}, ${tile.height}, ${parts})
+fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {
+  let p = vec2i(group.xy * vec2u(${tile.width}u, ${tile.height}u) + local.xy);
+  let first = group.z * ${perCall}u;
+  let place = local.y * ${tile.width}u + local.x;
+  ${sums.map(({ name }) => `var ${name} = V(0.0);`).join(" ")}
+  for (var k = local.z * ${KERNEL_POINTS / parts}u; k < (local.z + 1u) * ${KERNEL_POINTS / parts}u; k++) {
+    let point = vec2i(vec2u(k % 3u, k / 3u));
+    ${lines(perCall, (o) => `let row${o} = ((first + ${o}u) * ${KERNEL_POINTS}u + k) * ${inputs}u;`)}
+    ${steps.map(step).join("\n")}
+  }
+  ${parts > 1 ? `shared_sums[local.z * ${tile.width * tile.height}u + place] = Sums(${sums.map(({ name }) => name).join(", ")});\n  workgroupBarrier();` : ""}
+  if (local.z != 0u || p.x >= ${stripe} || p.y >= ${height}) { return; }
+  ${sums.map(write).join("\n  ")}
+}`;
 }
+
+const sharedSums = (names: string[], count: number) => `struct Sums { ${names.map((name) => `${name}: V`).join(", ")} }
+var<workgroup> shared_sums: array<Sums, ${count}>;`;
